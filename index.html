@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
+<title>VR MVP</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{overflow:hidden;background:#87CEEB;font-family:sans-serif;}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;}
+
+#splash{position:fixed;inset:0;z-index:999;background:#111;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:20px;color:#fff;padding:24px;text-align:center;}
+#splash h1{font-size:52px;font-weight:900;color:#00ff88;letter-spacing:-2px;}
+#splash p{color:rgba(255,255,255,.55);font-size:14px;line-height:2;}
+#btn-enter{padding:16px 48px;border:none;border-radius:50px;background:#00ff88;color:#000;
+  font-size:16px;font-weight:700;letter-spacing:2px;cursor:pointer;}
+
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none;display:none;}
+#hc{position:absolute;inset:0;width:100%;height:100%;}
+
+#cross{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:22px;height:22px;}
+#cross::before,#cross::after{content:'';position:absolute;background:rgba(255,255,255,.9);border-radius:1px;}
+#cross::before{width:2px;height:100%;left:50%;transform:translateX(-50%);}
+#cross::after{width:100%;height:2px;top:50%;transform:translateY(-50%);}
+
+#st{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.75);border:1px solid rgba(255,255,255,.15);
+  border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:6px;max-width:55vw;}
+.sr{display:flex;align-items:center;gap:8px;font-family:monospace;font-size:10px;color:rgba(255,255,255,.6);}
+.d{width:8px;height:8px;border-radius:50%;background:#333;flex-shrink:0;}
+.d.on{background:#00ff88;box-shadow:0 0 6px #00ff88;}
+.d.warn{background:#ffaa00;box-shadow:0 0 6px #ffaa00;}
+
+#gd{position:absolute;top:12px;right:12px;background:rgba(0,0,0,.75);border:1px solid rgba(255,255,255,.1);
+  border-radius:10px;padding:10px 14px;font-family:monospace;font-size:10px;color:rgba(255,255,255,.5);min-width:112px;}
+.gr{display:flex;justify-content:space-between;gap:12px;margin-bottom:3px;}
+.gv{color:#00ff88;}
+
+#arrs{position:absolute;bottom:80px;left:50%;transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:3px;}
+.arr{width:0;height:0;transition:all .1s;}
+.up{border-left:14px solid transparent;border-right:14px solid transparent;border-bottom:20px solid rgba(255,255,255,.15);}
+.dn{border-left:14px solid transparent;border-right:14px solid transparent;border-top:20px solid rgba(255,255,255,.15);}
+.up.lit{border-bottom-color:#00ff88;filter:drop-shadow(0 0 4px #00ff88);}
+.dn.lit{border-top-color:#00ff88;filter:drop-shadow(0 0 4px #00ff88);}
+.al{font-family:monospace;font-size:9px;color:rgba(255,255,255,.4);letter-spacing:2px;}
+
+#hb{position:absolute;bottom:150px;left:50%;transform:translateX(-50%);font-family:monospace;
+  font-size:11px;letter-spacing:3px;color:transparent;transition:color .2s;white-space:nowrap;}
+#hb.on{color:#00ff88;}
+
+/* Vista previa de la cámara (para confirmar cuál está activa) */
+#pip{position:absolute;bottom:16px;left:12px;width:120px;height:90px;border-radius:10px;overflow:hidden;
+  border:2px solid rgba(255,255,255,.35);background:#000;}
+#vid{width:100%;height:100%;object-fit:cover;}
+
+#btns{position:absolute;bottom:16px;right:12px;display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:46vw;}
+#cross.hot::before,#cross.hot::after{background:#00ff88}#cross.held::before,#cross.held::after{background:#ffcc00}
+#go{position:absolute;top:48px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);border-radius:10px;padding:6px 12px;font-family:monospace;font-size:11px;color:#fff;white-space:nowrap;}
+#name{padding:12px 18px;border-radius:12px;border:1px solid #00ff88;background:#000;color:#fff;font-size:16px;text-align:center;width:min(260px,80vw);}
+body.stereo #hud>*:not(#pip){display:none!important}
+body.stereo #pip{opacity:0;pointer-events:none}
+#gi{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.75);border:1px solid rgba(0,255,136,.4);border-radius:10px;padding:8px 14px;font-family:monospace;font-size:12px;color:#00ff88;white-space:nowrap;}
+.b{pointer-events:auto;background:rgba(0,0,0,.85);border:1px solid rgba(255,255,255,.3);border-radius:50px;
+  padding:8px 14px;color:#fff;font-size:12px;letter-spacing:1px;font-family:monospace;cursor:pointer;}
+.b:active{background:rgba(255,255,255,.2);}
+</style>
+</head>
+<body>
+
+<div id="splash">
+  <h1>VR SOCIAL</h1>
+  <p>Mueve el móvil para mirar.<br>
+     Mano izquierda: índice = caminar · V = retroceder.<br>
+     Palma o puño = parar.<br>
+     Mano derecha: pellizca o cierra el puño para agarrar lo que apuntas con la mira.<br>
+     Mantén la mirada a un lado = el mundo gira.<br>
+     Muestra tus manos a la cámara trasera.</p>
+  <input id="name" maxlength="16" placeholder="Tu nombre" autocomplete="off"/>
+  <button id="btn-enter">ENTRAR AL MUNDO</button>
+</div>
+
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="cross"></div>
+  <canvas id="hc"></canvas>
+
+  <div id="st">
+    <div class="sr"><div class="d" id="dg"></div><span id="lg">GIROSCOPIO</span></div>
+    <div class="sr"><div class="d" id="dc"></div><span id="lc">CÁMARA</span></div>
+    <div class="sr"><div class="d" id="dh"></div><span id="lh">MANOS</span></div>
+    <div class="sr"><div class="d" id="dn"></div><span id="ln">ONLINE</span></div>
+    <div class="sr"><span id="fps">— FPS</span></div>
+  </div>
+
+  <div id="gd">
+    <div class="gr"><span>PITCH</span><span class="gv" id="vp">0°</span></div>
+    <div class="gr"><span>BETA</span><span class="gv" id="vb">0°</span></div>
+    <div class="gr"><span>SPD</span><span class="gv" id="vs">0.0</span></div>
+  </div>
+
+  <div id="arrs">
+    <div class="arr up" id="af"></div>
+    <div class="al">CAMINAR</div>
+    <div class="arr dn" id="ab"></div>
+  </div>
+
+  <div id="gi">IZQ: —   ·   DER: —</div>
+  <div id="go"></div>
+  <div id="hb">✦ MANOS DETECTADAS</div>
+
+  <div id="pip"><video id="vid" playsinline autoplay muted></video></div>
+
+  <div id="btns">
+    <button class="b" id="btn-cam">📷 CÁMARA</button>
+    <button class="b" id="btn-center">⌖ CENTRAR</button>
+    <button class="b" id="btn-inv">⇅ INVERTIR</button>
+    <button class="b" id="btn-turn">↻ GIRO AUTO ✓</button>
+    <button class="b" id="btn-mode">🖐 MOVER: GESTO</button>
+    <button class="b" id="btn-swap">⇄ MANOS</button>
+    <button class="b" id="btn-rng">📏 RANGO 5 m</button>
+    <button class="b" id="btn-q">✨ CALIDAD: AUTO</button>
+    <button class="b" id="btn-jump">⤒ SALTO ✓</button>
+    <button class="b" id="btn-st">🥽 CARDBOARD</button>
+    <button class="b" id="btn-fs">⛶ PANTALLA</button>
+    <button class="b" id="btn-fov">🔍 FOV 95°</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEG = Math.PI / 180;
+
+// ═══════════════ THREE.JS: ESCENA ═══════════════
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x87CEEB);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x87CEEB, 40, 120);
+
+const camera = new THREE.PerspectiveCamera(95, innerWidth / innerHeight, 0.1, 500);
+camera.position.set(0, 1.6, 0);
+scene.add(camera);
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  sizeOverlay();
+});
+
+// ─ Cielo, nubes, luz ─
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+scene.fog = new THREE.Fog(0xcfe5f2, 30, 150);
+renderer.setClearColor(0xcfe5f2);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(400,24,12), new THREE.ShaderMaterial({
+  side:THREE.BackSide, depthWrite:false, fog:false,
+  uniforms:{top:{value:new THREE.Color(0x3f7fd0)},hor:{value:new THREE.Color(0xcfe5f2)}},
+  vertexShader:'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'uniform vec3 top;uniform vec3 hor;varying float h;void main(){gl_FragColor=vec4(mix(hor,top,pow(max(h,0.),.6)),1.);}'
+}));
+scene.add(sky);
+const cc=document.createElement('canvas');cc.width=cc.height=128;
+const cx=cc.getContext('2d'),cg=cx.createRadialGradient(64,64,4,64,64,62);
+cg.addColorStop(0,'rgba(255,255,255,.9)');cg.addColorStop(1,'rgba(255,255,255,0)');cx.fillStyle=cg;cx.fillRect(0,0,128,128);
+const cTex=new THREE.CanvasTexture(cc), clouds=[];
+for(let i=0;i<14;i++){const c=new THREE.Sprite(new THREE.SpriteMaterial({map:cTex,transparent:true,opacity:.8,fog:false,depthWrite:false}));
+  c.scale.set(50+Math.random()*40,18+Math.random()*10,1);c.position.set((Math.random()-.5)*300,70+Math.random()*30,(Math.random()-.5)*300);scene.add(c);clouds.push(c);}
+scene.add(new THREE.HemisphereLight(0xbfe0ff,0x4a7a3a,0.75));
+const sun = new THREE.DirectionalLight(0xfff1d6,1.2);
+sun.castShadow=true; sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-35,right:35,top:35,bottom:-35,near:1,far:140});
+sun.shadow.bias=-0.0006; scene.add(sun, sun.target);
+
+// ─ Helpers ─
+const std=(c,f)=>new THREE.MeshStandardMaterial({color:c,roughness:.95,metalness:0,flatShading:!!f});
+function mk(g,c,f,x,y,z){const m=new THREE.Mesh(g,std(c,f));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;scene.add(m);return m;}
+function blobGeo(r,d=1,j=.16){const g=new THREE.IcosahedronGeometry(r,d),p=g.attributes.position;
+  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=1+j*Math.sin(x*12.9+y*7.7+z*5.3);p.setXYZ(i,x*k,y*k,z*k);}
+  g.computeVertexNormals();return g;}
+
+// ─ Suelo con textura de hierba ─
+const gc=document.createElement('canvas');gc.width=gc.height=256;const gx=gc.getContext('2d');
+gx.fillStyle='#4b8a3a';gx.fillRect(0,0,256,256);
+for(let i=0;i<9000;i++){gx.fillStyle=`rgb(${40+Math.random()*30|0},${90+Math.random()*70|0},${30+Math.random()*25|0})`;gx.fillRect(Math.random()*256,Math.random()*256,2,2);}
+const gt=new THREE.CanvasTexture(gc);gt.wrapS=gt.wrapT=THREE.RepeatWrapping;gt.repeat.set(70,70);gt.anisotropy=4;
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshStandardMaterial({map:gt,roughness:1,metalness:0}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+
+// ─ Árboles ─
+function oak(x,z,s){mk(new THREE.CylinderGeometry(.22*s,.38*s,3.4*s,7),0x5b3a22,false,x,1.7*s,z);
+  [[0,4.6,0,2.1,0x2f7a2c],[-1.3,3.9,.4,1.5,0x2a6d27],[1.3,4,-.3,1.6,0x37862f],[.2,6,.2,1.4,0x3f9435]]
+  .forEach(([a,b,c,r,col])=>mk(blobGeo(r*s),col,true,x+a*s,b*s,z+c*s));}
+function pine(x,z,s){mk(new THREE.CylinderGeometry(.18*s,.3*s,2*s,6),0x4a2f1b,false,x,s,z);
+  for(let i=0;i<4;i++)mk(new THREE.ConeGeometry((2.1-i*.45)*s,2.2*s,8),0x1f5a2e,true,x,(2.6+i*1.4)*s,z);}
+oak(0,-7,1.2); oak(13,-22,.9); oak(-9,-19,1); oak(18,-14,1.1); oak(-20,-6,.95);
+pine(-18,-12,1.1); pine(8,-30,1.3); pine(-6,-34,1.2); pine(22,-26,1); pine(-26,-24,1.4); pine(4,16,1.1); pine(-12,12,1);
+
+// ─ Hierba y flores (instanciadas) ─
+const dm=new THREE.Object3D(), col=new THREE.Color();
+const grass=new THREE.InstancedMesh(new THREE.ConeGeometry(.06,.55,3),new THREE.MeshLambertMaterial({color:0xffffff}),4000);
+for(let i=0;i<4000;i++){const a=Math.random()*6.283,r=Math.sqrt(Math.random())*45;
+  dm.position.set(Math.cos(a)*r,.27,Math.sin(a)*r-8);dm.rotation.set((Math.random()-.5)*.4,Math.random()*6,(Math.random()-.5)*.4);
+  dm.scale.setScalar(.7+Math.random()*.9);dm.updateMatrix();grass.setMatrixAt(i,dm.matrix);
+  grass.setColorAt(i,col.setHSL(.25+Math.random()*.07,.55,.25+Math.random()*.15));}
+scene.add(grass);
+const pal=[0xff6699,0xffdd33,0xffffff,0xb388ff,0xff8844];
+const fl=new THREE.InstancedMesh(new THREE.SphereGeometry(.09,5,4),new THREE.MeshLambertMaterial({color:0xffffff}),250);
+for(let i=0;i<250;i++){const a=Math.random()*6.283,r=Math.sqrt(Math.random())*40;
+  dm.position.set(Math.cos(a)*r,.45,Math.sin(a)*r-8);dm.rotation.set(0,0,0);dm.scale.setScalar(1);dm.updateMatrix();
+  fl.setMatrixAt(i,dm.matrix);fl.setColorAt(i,col.setHex(pal[i%5]));}
+scene.add(fl);
+
+// ─ Estanque ─
+const pond=new THREE.Mesh(new THREE.CircleGeometry(5,32),new THREE.MeshStandardMaterial({color:0x2a6f9e,roughness:.1,metalness:.1,transparent:true,opacity:.9}));
+pond.rotation.x=-Math.PI/2;pond.position.set(10,.04,-11);scene.add(pond);
+for(let i=0;i<12;i++){const a=i/12*6.283;mk(blobGeo(.5+Math.random()*.4,1,.2),0x8a8a8a,true,10+Math.cos(a)*5.2,.3,-11+Math.sin(a)*5.2);}
+
+// ─ Casa ─
+mk(new THREE.BoxGeometry(6,3.6,6),0xe8d3a8,false,-14,1.8,-17);
+const roof=mk(new THREE.ConeGeometry(5.2,2.8,4),0x8b2c1f,false,-14,5,-17);roof.rotation.y=Math.PI/4;
+mk(new THREE.BoxGeometry(.8,2.2,.2),0x5c3310,false,-14,1.1,-13.95);
+[-16,-12].forEach(x=>mk(new THREE.BoxGeometry(1,1,.2),0x9fd4ff,false,x,2.2,-13.95));
+mk(new THREE.BoxGeometry(.8,2,.8),0x777777,false,-12.5,5.4,-18);
+
+// ─ Cerco, camino, rocas ─
+[-3,-1.5,0,1.5,3].forEach(x=>mk(new THREE.CylinderGeometry(.07,.07,1.2,6),0xa0522d,false,x,.6,-2.5));
+mk(new THREE.BoxGeometry(7,.12,.1),0x8b4513,false,0,.9,-2.5);mk(new THREE.BoxGeometry(7,.12,.1),0x8b4513,false,0,.4,-2.5);
+[-1.2,-2.8,-4.4,-5.9].forEach((z,i)=>mk(new THREE.CylinderGeometry(.7,.7,.08,10),i%2?0xaaaaaa:0xbbbbbb,false,i%2?.25:-.2,.04,z));
+[[-3.5,-4,.7],[5,-5,.55],[-6,-11,.65],[3,-9,.4]].forEach(([x,z,r])=>mk(blobGeo(r,1,.22),0x8c8c8c,true,x,r*.5,z));
+
+// ─ Montañas lejanas ─
+for(let i=0;i<10;i++){const a=i/10*6.283+Math.random()*.3,d=125+Math.random()*20,h=30+Math.random()*30;
+  mk(new THREE.ConeGeometry(30+Math.random()*15,h,5),0x7d8fa3,true,Math.cos(a)*d,h/2-2,Math.sin(a)*d);}
+
+// ─ Objetos agarrables y anillo de rango ─
+const grabbables = [];
+[['CUBO ROJO','b',0xe53935,-1.8,-4.5],['CUBO AZUL','b',0x1e88e5,1.6,-5],['CUBO AMARILLO','b',0xfdd835,.4,-3.6],
+ ['PELOTA NARANJA','s',0xfb8c00,-2.8,-6],['PELOTA ROSA','s',0xec407a,2.8,-4],['PELOTA BLANCA','s',0xffffff,.3,-5.4],
+ ['PELOTA LEJANA','s',0x43a047,4,-10]].forEach(([n,t,c,x,z])=>{
+  const g = t==='b' ? new THREE.BoxGeometry(.6,.6,.6) : new THREE.SphereGeometry(.32,16,12), rest = t==='b' ? .3 : .32;
+  const o = mk(g,c,false,x,rest,z); o.userData = {name:n, rest, v:new THREE.Vector3()}; grabbables.push(o);});
+let GRAB_RANGE = 5;
+const ring = new THREE.Mesh(new THREE.RingGeometry(.985,1,64), new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.4,side:THREE.DoubleSide,fog:false,depthWrite:false}));
+ring.rotation.x = -Math.PI/2; ring.position.y = .06; ring.scale.setScalar(GRAB_RANGE); scene.add(ring);
+
+// ═══════════════ CALIDAD, FPS, EFECTOS, SALTO, ESTÉREO ═══════════════
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+scene.fog.color.setHex(0xe8e2d2); renderer.setClearColor(0xe8e2d2);
+sky.material.uniforms.hor.value.setHex(0xe8e2d2); sky.material.uniforms.top.value.setHex(0x3a78c8);
+const windU = { value: 0 };
+grass.material.onBeforeCompile = sh => {   // viento en la hierba
+  sh.uniforms.uT = windU;
+  sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float w=(position.y+.275)/.55; vec4 ip=instanceMatrix*vec4(0.,0.,0.,1.); transformed.x+=sin(uT*1.6+ip.x*.7+ip.z*.5)*.12*w; transformed.z+=cos(uT*1.3+ip.z*.6)*.08*w;');
+};
+let Q = 2, qAuto = true, fpsAcc = 0, fpsN = 0, lowT = 0, handInt = 50, lastHandT = 0;
+function setQuality(q) {
+  Q = q; renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.25, 1.5][q])); renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = q > 0; sun.castShadow = q > 0;
+  const m = q === 2 ? 1024 : 512; sun.shadow.mapSize.set(m, m); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  grass.count = [1000, 2500, 4000][q]; handInt = q === 0 ? 67 : 50;
+  scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
+}
+setQuality(2);
+function fpsTick(dt) {
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc >= 1) {
+    const f = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0;
+    $('fps').textContent = f + ' FPS · ' + ['BAJA', 'MEDIA', 'ALTA'][Q];
+    if (qAuto) { if (f < 24) { if (++lowT >= 3 && Q > 0) { setQuality(Q - 1); lowT = 0; } } else lowT = 0; }   // baja sola si va lento
+  }
+}
+let jy = 0, jv = 0, jcd = 0, prevP = 0, jumpInit = false, JUMP_ON = true; const JUMP_V = 110;   // grados/s al levantar la vista
+let stereo = false;
+function renderFrame() {
+  if (!stereo) { renderer.render(scene, camera); return; }
+  const w = innerWidth, h = innerHeight;
+  renderer.setScissorTest(true);
+  [-1, 1].forEach(e => {
+    const x = e < 0 ? 0 : w / 2;
+    renderer.setViewport(x, 0, w / 2, h); renderer.setScissor(x, 0, w / 2, h);
+    camera.aspect = (w / 2) / h; camera.updateProjectionMatrix();
+    camera.translateX(e * .032); camera.updateMatrixWorld(true);
+    renderer.render(scene, camera);
+    camera.translateX(-e * .032);
+  });
+  camera.updateMatrixWorld(true);
+}
+function setStereo(on) {
+  stereo = on; document.body.classList.toggle('stereo', on);
+  if (on) { try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }
+  else { renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+}
+
+// ═══════════════ ESTADO ═══════════════
+const G = { alpha: 0, beta: 90, gamma: 0 };
+let alphaOff = null, haveGyro = false, invert = false;
+const playerPos = new THREE.Vector3(0, 1.6, 0);
+const THRESH = 18;     // grados mirando arriba/abajo para empezar a caminar
+const MAX_SPEED = 3;   // unidades por segundo
+let pitchS = 0;
+let turnAcc = 0, autoTurn = true;
+const TURN_T = 30, TURN_RATE = 80; // grados de umbral / grados por segundo        // pitch suavizado
+
+// ═══════════════ GIROSCOPIO (fórmula estándar de three.js) ═══════════════
+const zee = new THREE.Vector3(0,0,1);
+const eul = new THREE.Euler();
+const q0  = new THREE.Quaternion();
+const q1  = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+const target = new THREE.Quaternion();
+
+function startGyro() {
+  addEventListener('deviceorientation', e => {
+    if (e.alpha == null || e.beta == null) return;
+    G.alpha = e.alpha; G.beta = e.beta; G.gamma = e.gamma || 0;
+    if (alphaOff === null) alphaOff = e.alpha;   // el frente inicial = hacia el árbol
+    haveGyro = true;
+    $('dg').className = 'd on';
+    $('lg').textContent = 'GIROSCOPIO ✓';
+  }, true);
+}
+
+function updateTarget() {
+  const orient = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * DEG;
+  eul.set(G.beta * DEG, (G.alpha - alphaOff + turnAcc) * DEG, -G.gamma * DEG, 'YXZ');
+  target.setFromEuler(eul);
+  target.multiply(q1);
+  target.multiply(q0.setFromAxisAngle(zee, -orient));
+}
+
+// ═══════════════ MEDIAPIPE + CÁMARA ═══════════════
+const vid = $('vid'), hc = $('hc'), hctx = hc.getContext('2d');
+function sizeOverlay() { hc.width = innerWidth; hc.height = innerHeight; }
+sizeOverlay();
+
+let hands = null, handsReady = false, busy = false;
+let activeStream = null, runToken = 0;
+let camList = [], camIdx = 0, isEnv = true;
+
+function initHands() {
+  if (typeof Hands === 'undefined') { $('lh').textContent = 'MEDIAPIPE NO CARGÓ'; $('dh').className = 'd warn'; return; }
+  hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}` });
+  hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+  hands.onResults(onHands);
+  hands.initialize().then(() => { handsReady = true; }).catch(() => { $('lh').textContent = 'ERROR MODELO'; $('dh').className = 'd warn'; });
+}
+
+async function refreshDevices() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const rank = d => {
+      const l = (d.label || '').toLowerCase();
+      let r = 1;
+      if (/front|user|frontal|delantera/.test(l)) r = 3;
+      else if (/back|rear|environment|trasera/.test(l)) r = 0;
+      if (/ultra|wide|angular|0\.5/.test(l)) r -= 0.5;
+      return r;
+    };
+    camList = devs.sort((a, b) => rank(a) - rank(b));
+  } catch (e) { camList = []; }
+}
+
+async function openCamera(deviceId) {
+  const token = ++runToken;
+  if (activeStream) { activeStream.getTracks().forEach(t => t.stop()); activeStream = null; }
+  $('dc').className = 'd'; $('lc').textContent = 'ABRIENDO CÁMARA…';
+
+  const base = { width: { ideal: 480 }, height: { ideal: 360 } };
+  const tries = deviceId
+    ? [{ ...base, deviceId: { exact: deviceId } }]
+    : [{ ...base, facingMode: { exact: 'environment' } },
+       { ...base, facingMode: { ideal: 'environment' } },
+       { ...base }];
+
+  let stream = null;
+  for (const v of tries) {
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); break; }
+    catch (e) { console.warn('cam fail', e.name); }
+  }
+  if (!stream) { $('dc').className = 'd warn'; $('lc').textContent = 'SIN CÁMARA'; return; }
+  if (token !== runToken) { stream.getTracks().forEach(t => t.stop()); return; }
+
+  activeStream = stream;
+  vid.srcObject = stream;
+  try { await vid.play(); } catch (e) {}
+
+  const track = stream.getVideoTracks()[0];
+  const st = track.getSettings ? track.getSettings() : {};
+  const label = track.label || '';
+  isEnv = st.facingMode ? st.facingMode === 'environment' : !/front|user|frontal|delantera/i.test(label);
+  vid.style.transform = isEnv ? 'none' : 'scaleX(-1)';
+
+  // Intentar el ángulo más abierto: zoom mínimo (en algunos móviles 0.5x = gran angular)
+  let zoomTxt = '';
+  try {
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.zoom) {
+      await track.applyConstraints({ advanced: [{ zoom: caps.zoom.min }] });
+      zoomTxt = ' · ' + caps.zoom.min.toFixed(1) + 'x';
+    }
+  } catch (e) {}
+
+  await refreshDevices();
+  const i = camList.findIndex(d => d.deviceId === st.deviceId);
+  if (i >= 0) camIdx = i;
+
+  $('dc').className = isEnv ? 'd on' : 'd warn';
+  $('lc').textContent = (isEnv ? 'TRASERA' : 'FRONTAL') + zoomTxt + ' · ' + (label.slice(0, 20) || 'cam');
+  $('btn-cam').textContent = `📷 CÁMARA ${camList.length ? (camIdx + 1) + '/' + camList.length : ''}`;
+
+  frameLoop(token);
+}
+
+async function frameLoop(token) {
+  if (token !== runToken) return;
+  if (handsReady && vid.readyState >= 2 && !busy && performance.now() - lastHandT >= handInt) {
+    busy = true; lastHandT = performance.now();
+    try { await hands.send({ image: vid }); } catch (e) {}
+    busy = false;
+  }
+  requestAnimationFrame(() => frameLoop(token));
+}
+
+const CONNS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],
+  [0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+
+// ═══════════════ GESTOS ═══════════════
+const gest = { L: '—', R: '—' }, cand = { L: ['', 0], R: ['', 0] }, seen = { L: 0, R: 0 };
+let swapHands = true, moveMode = 'gesto', gMove = 0;
+const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function classify(l) {
+  const sz = d3(l[0], l[9]) || 1, ext = (t, q) => d3(l[t], l[0]) > d3(l[q], l[0]) * 1.12;
+  const i = ext(8, 6), m = ext(12, 10), r = ext(16, 14), k = ext(20, 18);
+  if (d3(l[4], l[8]) / sz < 0.3) return 'PELLIZCO';
+  if (i && m && r && k) return 'PALMA';
+  if (i && m && !r && !k) return 'V';
+  if (i && !m && !r && !k) return 'ÍNDICE';
+  if (!i && !m && !r && !k) return 'PUÑO';
+  return '—';
+}
+function handleGestures(res) {
+  const now = performance.now(), found = { L: null, R: null }, foundW = { L: null, R: null };
+  (res.multiHandLandmarks || []).forEach((l, i) => {
+    let lab = res.multiHandedness[i].label;
+    if (swapHands) lab = lab === 'Left' ? 'Right' : 'Left';   // la cámara no está en espejo
+    const k = lab === 'Left' ? 'L' : 'R'; found[k] = l; foundW[k] = (res.multiHandWorldLandmarks && res.multiHandWorldLandmarks[i]) || l;
+  });
+  ['L', 'R'].forEach(h => { const l = found[h];
+    handPos[h] = l ? [+((l[9].x - .5) * .9 * (isEnv ? 1 : -1)).toFixed(2), +((.5 - l[9].y) * .7 - .15).toFixed(2), -.55] : null; });
+  ['L', 'R'].forEach(h => {
+    if (found[h]) {
+      seen[h] = now;
+      const g = classify(found[h]);
+      if (g === cand[h][0]) cand[h][1]++; else cand[h] = [g, 1];
+      if (cand[h][1] >= 3) gest[h] = g;                       // estable ~0.1 s
+    } else if (now - seen[h] > 400) { gest[h] = '—'; cand[h] = ['', 0]; }   // sin mano = parar
+  });
+  updateHands3D(found, now);
+  gMove = gest.L === 'ÍNDICE' ? 1 : gest.L === 'V' ? -1 : 0;
+  $('gi').textContent = `IZQ: ${gest.L}   ·   DER: ${gest.R}`;
+}
+
+function onHands(res) {
+  handleGestures(res);
+  hctx.clearRect(0, 0, hc.width, hc.height);
+  const det = res.multiHandLandmarks && res.multiHandLandmarks.length > 0;
+  $('dh').className = det ? 'd on' : 'd';
+  $('lh').textContent = det ? 'MANOS: ' + res.multiHandLandmarks.length : 'MANOS';
+  $('hb').className = det ? 'on' : '';
+  if (!det || !SHOW2D) return;
+
+  // Mapear la imagen de la cámara a la pantalla (modo "cover", sin deformar)
+  const vw = vid.videoWidth || 640, vh = vid.videoHeight || 480;
+  const s = Math.max(hc.width / vw, hc.height / vh);
+  const ox = (hc.width - vw * s) / 2, oy = (hc.height - vh * s) / 2;
+  const mirror = !isEnv;
+  const P = lm => ({ x: (mirror ? 1 - lm.x : lm.x) * vw * s + ox, y: lm.y * vh * s + oy });
+
+  res.multiHandLandmarks.forEach((lms, i) => {
+    const color = i === 0 ? '#00ff88' : '#00ccff';
+    hctx.strokeStyle = color; hctx.lineWidth = 2.5; hctx.globalAlpha = 0.85;
+    CONNS.forEach(([a, b]) => {
+      const A = P(lms[a]), B = P(lms[b]);
+      hctx.beginPath(); hctx.moveTo(A.x, A.y); hctx.lineTo(B.x, B.y); hctx.stroke();
+    });
+    lms.forEach((lm, j) => {
+      const p = P(lm), tip = [4,8,12,16,20].includes(j);
+      hctx.globalAlpha = 1;
+      hctx.beginPath(); hctx.arc(p.x, p.y, tip ? 8 : 4, 0, Math.PI * 2);
+      hctx.fillStyle = tip ? '#fff' : color; hctx.fill();
+      if (tip) {
+        hctx.beginPath(); hctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+        hctx.strokeStyle = color; hctx.lineWidth = 1.5; hctx.globalAlpha = 0.3; hctx.stroke();
+      }
+    });
+    hctx.globalAlpha = 1;
+  });
+}
+
+// ═══════════════ MULTIJUGADOR ═══════════════
+const handPos = { L: null, R: null };
+let myName = 'Jugador', netRoom = null, sendPose = null, netT = 0;
+const remotes = new Map();
+const okv = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+function hashColor(n) { let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0; return new THREE.Color().setHSL((h % 360) / 360, .65, .55); }
+function nameSprite(t) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d');
+  x.font = 'bold 30px sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, 8, 256, 48);
+  x.fillStyle = '#fff'; x.fillText(t, 128, 44);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  sp.scale.set(1.2, .3, 1); sp.position.y = .5; return sp;
+}
+function makeAvatar(name) {
+  const root = new THREE.Group(), head = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color: hashColor(name), roughness: .7 });
+  head.add(new THREE.Mesh(new THREE.SphereGeometry(.2, 16, 12), m));
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(.3, .12, .1), new THREE.MeshStandardMaterial({ color: 0x222222 })); visor.position.z = -.17; head.add(visor);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(.18, .25, 1, 10), m); body.position.y = -.75; root.add(body);
+  const hands = [0, 1].map(() => { const h = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffd6b0 })); h.visible = false; head.add(h); return h; });
+  root.add(head, nameSprite(name)); scene.add(root);
+  return { root, head, hands, name, tp: new THREE.Vector3(), tq: new THREE.Quaternion() };
+}
+function updateCount() {
+  const n = netRoom ? Object.keys(netRoom.getPeers()).length : 0;
+  $('dn').className = 'd on'; $('ln').textContent = 'ONLINE: ' + (n + 1);
+}
+async function initNet() {
+  $('ln').textContent = 'CONECTANDO…';
+  try {
+    const { joinRoom } = await import('https://esm.run/trystero@0.21.8');
+    netRoom = joinRoom({ appId: 'djmattid-vr-social-mvp' }, 'plaza-1');
+    const [send, get] = netRoom.makeAction('pose');
+    sendPose = send;
+    get((d, id) => {
+      if (!d || !okv(d.p, 3) || !okv(d.q, 4)) return;
+      const nm = String(d.n || 'Jugador').slice(0, 16);
+      let a = remotes.get(id);
+      if (!a || a.name !== nm) { if (a) scene.remove(a.root); a = makeAvatar(nm); a.root.position.set(d.p[0], d.p[1], d.p[2]); remotes.set(id, a); updateCount(); }
+      a.tp.set(d.p[0], d.p[1], d.p[2]); a.tq.set(d.q[0], d.q[1], d.q[2], d.q[3]);
+      [0, 1].forEach(i => { const h = d.h && d.h[i]; a.hands[i].visible = okv(h, 3); if (okv(h, 3)) a.hands[i].position.set(h[0], h[1], h[2]); });
+    });
+    netRoom.onPeerJoin(updateCount);
+    netRoom.onPeerLeave(id => { const a = remotes.get(id); if (a) { scene.remove(a.root); remotes.delete(id); } updateCount(); });
+    updateCount();
+  } catch (e) { console.warn('net', e); $('dn').className = 'd warn'; $('ln').textContent = 'SOLO (sin red)'; }
+}
+function netTick(dt) {
+  remotes.forEach(a => { a.root.position.lerp(a.tp, .25); a.head.quaternion.slerp(a.tq, .25); });
+  netT += dt;
+  if (sendPose && netT > .1) {
+    netT = 0; const r = v => +v.toFixed(2), q = camera.quaternion;
+    sendPose({ n: myName, p: [r(camera.position.x), r(camera.position.y), r(camera.position.z)],
+      q: [+q.x.toFixed(3), +q.y.toFixed(3), +q.z.toFixed(3), +q.w.toFixed(3)], h: [handPos.L, handPos.R] });
+  }
+}
+
+// ═══════════════ BOTONES ═══════════════
+$('btn-cam').addEventListener('click', () => {
+  if (camList.length < 2) { $('lc').textContent = 'SOLO 1 CÁMARA DISPONIBLE'; return; }
+  camIdx = (camIdx + 1) % camList.length;
+  openCamera(camList[camIdx].deviceId);
+});
+$('btn-center').addEventListener('click', () => { alphaOff = G.alpha; turnAcc = 0; });
+$('btn-turn').addEventListener('click', () => { autoTurn = !autoTurn; $('btn-turn').textContent = autoTurn ? '↻ GIRO AUTO ✓' : '↻ GIRO AUTO ✗'; });
+$('btn-mode').addEventListener('click', () => { moveMode = moveMode === 'gesto' ? 'mirada' : 'gesto'; $('btn-mode').textContent = '🖐 MOVER: ' + moveMode.toUpperCase(); });
+$('btn-swap').addEventListener('click', () => { swapHands = !swapHands; });
+$('btn-jump').addEventListener('click', () => { JUMP_ON = !JUMP_ON; $('btn-jump').textContent = JUMP_ON ? '⤒ SALTO ✓' : '⤒ SALTO ✗'; });
+const QN = ['AUTO', 'BAJA', 'MEDIA', 'ALTA']; let qi = 0;
+$('btn-q').addEventListener('click', () => { qi = (qi + 1) % 4; qAuto = qi === 0; if (qi > 0) setQuality(qi - 1); $('btn-q').textContent = '✨ CALIDAD: ' + QN[qi]; });
+$('btn-st').addEventListener('click', () => setStereo(true));
+let taps = []; addEventListener('touchstart', () => { const n = performance.now(); taps = taps.filter(t => n - t < 1000); taps.push(n); if (taps.length >= 3 && stereo) { taps = []; setStereo(false); } }, { passive: true });
+let wl = null;
+async function keepAwake() { try { wl = await navigator.wakeLock.request('screen'); } catch (e) {} }   // la pantalla no se apaga
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wl) keepAwake(); });
+function goFull() {
+  const d = document.documentElement;
+  if (!document.fullscreenElement) {
+    const r = d.requestFullscreen ? d.requestFullscreen() : Promise.resolve();
+    Promise.resolve(r).then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {});
+  } else document.exitFullscreen();
+}
+document.addEventListener('fullscreenchange', () => { $('btn-fs').textContent = document.fullscreenElement ? '⛶ SALIR' : '⛶ PANTALLA'; });
+$('btn-fs').addEventListener('click', goFull);
+const RNG = [3, 5, 8]; let ri = 1;
+$('btn-rng').addEventListener('click', () => { ri = (ri + 1) % 3; GRAB_RANGE = RNG[ri]; ring.scale.setScalar(GRAB_RANGE); $('btn-rng').textContent = '📏 RANGO ' + GRAB_RANGE + ' m'; });
+const FOVS = [80, 95, 110]; let fi = 1;
+$('btn-fov').addEventListener('click', () => { fi = (fi + 1) % 3; camera.fov = FOVS[fi]; camera.updateProjectionMatrix(); $('btn-fov').textContent = '🔍 FOV ' + FOVS[fi] + '°'; });
+$('btn-inv').addEventListener('click', () => { invert = !invert; $('btn-inv').textContent = invert ? '⇅ INVERTIDO' : '⇅ INVERTIR'; });
+
+try { $('name').value = localStorage.getItem('vr_name') || ''; } catch (e) {}
+$('btn-enter').addEventListener('click', async () => {
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    const r = await DeviceOrientationEvent.requestPermission().catch(() => 'denied');
+    if (r !== 'granted') { alert('Activa el acceso a movimiento y orientación.'); return; }
+  }
+  const nm = $('name').value.trim().replace(/[<>&]/g, '').slice(0, 16);
+  if (!nm) { $('name').focus(); $('name').placeholder = 'Escribe tu nombre'; return; }
+  myName = nm; try { localStorage.setItem('vr_name', nm); } catch (e) {}
+  playerPos.set((Math.random() - .5) * 5, 1.6, Math.random() * 2); camera.position.copy(playerPos);
+  $('splash').style.display = 'none';
+  $('hud').style.display = 'block';
+  goFull(); keepAwake();     // pantalla completa y pantalla siempre encendida al entrar
+  startGyro();
+  initHands();
+  openCamera(null);
+  initNet();
+  requestAnimationFrame(tick);
+});
+
+// ═══════════════ LOOP PRINCIPAL ═══════════════
+// ═══════════════ MANOS 3D + AGARRAR (apuntar con la mano) ═══════════════
+$('cross').style.display = 'none';
+const SHOW2D = false, SKEL = false, CAM_VFOV = 60, hv = { L: null, R: null };
+const ZN = new THREE.Vector3(0, 0, -1), tmpD = new THREE.Vector3();
+const reachMap = d => .5 + (Math.min(Math.max(d, .25), .9) - .25) / .65 * (GRAB_RANGE - .5);
+function makeHand(col) {
+  const g = new THREE.Group(), pts = [], mt = new THREE.MeshBasicMaterial({ color: col, depthTest: false, fog: false });
+  for (let i = 0; SKEL && i < 21; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry([4,8,12,16,20].includes(i) ? .02 : .013, 8, 6), mt); m.renderOrder = 999; g.add(m); pts.push(m); }
+  const cur = new THREE.Mesh(new THREE.SphereGeometry(.04, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, fog: false, transparent: true, opacity: .8 }));
+  cur.renderOrder = 1000; g.add(cur);
+  const pv = new THREE.Group(), rm = new THREE.Mesh(new THREE.BoxGeometry(.008, .008, 1), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .45, depthTest: false, fog: false }));
+  rm.position.z = -.5; rm.renderOrder = 998; pv.add(rm); pv.position.set(0, -.1, -.1); g.add(pv);
+  g.visible = false; camera.add(g);
+  return { g, pts, cur, pv, d: .5, sz: .1, seen: 0, fresh: true, rayL: new THREE.Vector3(0, 0, -1), rayW: new THREE.Vector3(0, 0, -1) };
+}
+function updateHands3D(found, now) {
+  const vw = vid.videoWidth || 640, vh = vid.videoHeight || 480, asp = vw / vh, tn = Math.tan(CAM_VFOV / 2 * DEG) * 2;
+  ['L', 'R'].forEach(h => {
+    const l = found[h];
+    if (!hv[h]) hv[h] = makeHand(h === 'R' ? 0x00ff88 : 0x00ccff);
+    const H = hv[h];
+    if (l) {
+      H.seen = now; H.g.visible = true;
+      const dd = (a, b) => Math.hypot((l[a].x - l[b].x) * asp, l[a].y - l[b].y);
+      const sz = Math.max(dd(0, 9), 1.2 * dd(5, 17), dd(0, 5));          // tamaño de la palma (no cambia al cerrar el puño)
+      H.sz = H.fresh ? sz : H.sz + (sz - H.sz) * .15;
+      H.d = Math.min(Math.max(.095 / (H.sz * tn), .2), 1.2);
+      const F = reachMap(H.d) / H.d, Hh = H.d * tn, sx = isEnv ? 1 : -1;
+      if (SKEL) l.forEach((p, i) => {
+        const t = new THREE.Vector3((p.x - .5) * Hh * asp * sx * F, (.5 - p.y) * Hh * F, -(H.d + (p.z || 0) * Hh * asp) * F);
+        if (H.fresh) H.pts[i].position.copy(t); else H.pts[i].position.lerp(t, .5);
+      });
+      const gs = gest[h], pin = gs === 'PELLIZCO', fst = gs === 'PUÑO', gx = pin ? (l[4].x + l[8].x) / 2 : fst ? l[5].x : l[8].x, gy = pin ? (l[4].y + l[8].y) / 2 : fst ? l[5].y : l[8].y;   // punta del índice; nudillo si cierras el puño
+      tmpD.set((gx - .5) * asp * tn * sx, (.5 - gy) * tn, -1).normalize();   // rayo: hacia donde apunta tu mano
+      if (H.fresh) H.rayL.copy(tmpD); else H.rayL.lerp(tmpD, .4).normalize();
+      H.fresh = false;
+      H.pv.quaternion.setFromUnitVectors(ZN, H.rayL);
+      camera.updateMatrixWorld(); H.rayW.copy(H.rayL).transformDirection(camera.matrixWorld);
+    } else if (now - H.seen > 300) { H.g.visible = false; H.fresh = true; }
+  });
+}
+
+let held = null, holdD = 3, sz0 = .1; const tmp = new THREE.Vector3();
+const hdist = o => Math.hypot(o.position.x - playerPos.x, o.position.z - playerPos.z);
+function updateGrab(dt) {
+  const H = hv.R, now = performance.now(), vis = !!H && H.g.visible, P = camera.position;
+  const grabbing = gest.R === 'PUÑO' || gest.R === 'PELLIZCO';
+  let tgt = null, tD = 0, bestA = 1;
+  if (vis && !held) grabbables.forEach(o => {                         // objeto más cercano al rayo de tu mano
+    if (hdist(o) > GRAB_RANGE) return;
+    tmp.copy(o.position).sub(P); const dist = tmp.length(), a = Math.acos(Math.min(1, tmp.dot(H.rayW) / dist));
+    if (a < bestA && a < .14 + Math.atan(.45 / dist)) { bestA = a; tgt = o; tD = dist; }
+  });
+  if (!held && vis && grabbing && tgt) { held = tgt; holdD = tD; sz0 = H.sz; held.userData.v.set(0, 0, 0); }
+  else if (held && (!grabbing || now - H.seen > 500)) held = null;    // al soltar conserva la velocidad: se lanza
+  let curD = tgt ? tD : 2.5;
+  grabbables.forEach(o => {
+    const u = o.userData;
+    if (o === held) {
+      if (vis) {
+        let r = Math.min(Math.max(H.sz / sz0, .5), 2); if (Math.abs(r - 1) < .07) r = 1;   // acercar la mano = traer el objeto; alejarla = enviarlo
+        curD = Math.min(Math.max(holdD / r, .8), GRAB_RANGE + 1);
+        tmp.copy(H.rayW).multiplyScalar(curD).add(P); tmp.y = Math.max(tmp.y, u.rest);
+        u.v.lerp(tmp.clone().sub(o.position).divideScalar(Math.max(dt, .001)), .3); u.v.clampLength(0, 12); o.position.lerp(tmp, .5);
+      }
+    } else {
+      u.v.y -= 9.8 * dt; o.position.addScaledVector(u.v, dt);
+      if (o.position.y < u.rest) { o.position.y = u.rest; u.v.y = u.v.y < -1 ? u.v.y * -.35 : 0; const f = Math.max(0, 1 - 3 * dt); u.v.x *= f; u.v.z *= f; }
+    }
+    o.material.emissive.setHex(o === held ? 0x553300 : o === tgt ? 0x444400 : hdist(o) <= GRAB_RANGE ? 0x151515 : 0);
+  });
+  if (H) { H.cur.position.copy(H.rayL).multiplyScalar(curD); H.pv.scale.set(1, 1, curD); H.cur.material.color.setHex(held ? 0xffcc00 : tgt ? 0x00ff88 : 0xffffff); }
+  ring.position.x = playerPos.x; ring.position.z = playerPos.z;
+  if (hudTick % 4 === 0) $('go').textContent = held ? '✊ AGARRADO: ' + held.userData.name + ' · acerca o aleja la mano'
+    : tgt ? '🎯 ' + tgt.userData.name + ' · cierra el puño o pellizca'
+    : vis ? 'Apunta con la mano a un objeto (alcance ' + GRAB_RANGE + ' m)' : 'Muestra la mano derecha a la cámara';
+}
+
+const clock = new THREE.Clock();
+const dir = new THREE.Vector3();
+let firstGyro = true, hudTick = 0;
+
+function tick() {
+  const rdt = clock.getDelta(), dt = Math.min(rdt, 0.05);
+  fpsTick(rdt);
+
+  if (haveGyro) {
+    if (autoTurn) {   // mantener la mirada a un lado = el mundo sigue girando
+      const dy = ((G.alpha - alphaOff + 540) % 360) - 180, ex = Math.abs(dy) - TURN_T;
+      if (ex > 0) turnAcc += Math.sign(dy) * Math.min(ex / 30, 1) * TURN_RATE * dt;
+    }
+    updateTarget();
+    if (firstGyro) { camera.quaternion.copy(target); firstGyro = false; }
+    else camera.quaternion.slerp(target, 0.25);   // suavizado anti-vibración
+  }
+
+  // Pitch real de la cámara: + mirando arriba, − mirando abajo
+  camera.getWorldDirection(dir);
+  const pitch = Math.asin(Math.max(-1, Math.min(1, dir.y))) / DEG;
+  pitchS += (pitch - pitchS) * 0.15;
+
+  const p = invert ? -pitchS : pitchS;
+  let move = 0;                                   // + adelante, − atrás
+  if (moveMode === 'gesto') move = gMove * (invert ? -1 : 1) * 0.8;
+  else if (p < -THRESH) move = Math.min((-p - THRESH) / 25, 1);
+  else if (p > THRESH) move = -Math.min((p - THRESH) / 25, 1);
+
+  const h = Math.hypot(dir.x, dir.z);
+  if (move !== 0 && h > 0.2) {
+    playerPos.x += (dir.x / h) * move * MAX_SPEED * dt;
+    playerPos.z += (dir.z / h) * move * MAX_SPEED * dt;
+  }
+  if (!jumpInit && haveGyro) { prevP = pitch; jumpInit = true; }
+  const pvel = (pitch - prevP) / Math.max(dt, .001); prevP = pitch; jcd -= dt;
+  if (JUMP_ON && jumpInit && jy === 0 && jcd <= 0 && pvel > JUMP_V) { jv = 3.4; jcd = .8; }   // levantar la vista rápido = saltar
+  if (jy > 0 || jv > 0) { jv -= 9.8 * dt; jy += jv * dt; if (jy <= 0) { jy = 0; jv = 0; } }
+  camera.position.set(playerPos.x, 1.6 + jy, playerPos.z);
+
+  if (++hudTick % 4 === 0) {
+    $('vp').textContent = pitchS.toFixed(0) + '°';
+    $('vb').textContent = G.beta.toFixed(0) + '°';
+    $('vs').textContent = Math.abs(move * MAX_SPEED).toFixed(1);
+    $('af').classList.toggle('lit', move > 0);
+    $('ab').classList.toggle('lit', move < 0);
+  }
+
+  netTick(dt);
+  updateGrab(dt);
+  windU.value += dt; pond.material.color.setHSL(.55, .55, .35 + .03 * Math.sin(windU.value * 1.5));
+  sky.position.copy(camera.position);
+  clouds.forEach(c => { c.position.x += dt * 1.5; if (c.position.x > 170) c.position.x = -170; });
+  sun.position.set(playerPos.x + 30, 50, playerPos.z + 20); sun.target.position.set(playerPos.x, 0, playerPos.z);
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
