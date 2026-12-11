@@ -12,14 +12,15 @@ body{overflow:hidden;background:#87CEEB;font-family:sans-serif;}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;}
 
 #splash{position:fixed;inset:0;z-index:999;background:#111;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:20px;color:#fff;padding:24px;text-align:center;}
+  align-items:center;justify-content:safe center;gap:20px;color:#fff;padding:24px;text-align:center;overflow-y:auto;}
+@media (max-height:560px){#splash{gap:8px;padding:12px}#splash h1{font-size:30px;letter-spacing:-1px}#splash p{font-size:12px;line-height:1.5}#btn-enter{padding:11px 36px}#btn-pc{padding:9px 22px;font-size:12px}#name{padding:8px 14px}}
 #splash h1{font-size:52px;font-weight:900;color:#00ff88;letter-spacing:-2px;}
 #splash p{color:rgba(255,255,255,.55);font-size:14px;line-height:2;}
 #btn-enter{padding:16px 48px;border:none;border-radius:50px;background:#00ff88;color:#000;
   font-size:16px;font-weight:700;letter-spacing:2px;cursor:pointer;}
 
 #btn-pc{padding:12px 32px;border:1px solid rgba(255,255,255,.4);border-radius:50px;background:transparent;color:#fff;font-size:13px;letter-spacing:1px;cursor:pointer;}
-#hud{position:fixed;inset:0;z-index:10;pointer-events:none;display:none;}
+#hud{position:fixed;inset:0;z-index:30;pointer-events:none;display:none;}
 #hc{position:absolute;inset:0;width:100%;height:100%;}
 
 #cross{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:22px;height:22px;}
@@ -34,7 +35,7 @@ body{overflow:hidden;background:#87CEEB;font-family:sans-serif;}
 .d.on{background:#00ff88;box-shadow:0 0 6px #00ff88;}
 .d.warn{background:#ffaa00;box-shadow:0 0 6px #ffaa00;}
 
-#gd{position:absolute;top:12px;right:12px;background:rgba(0,0,0,.75);border:1px solid rgba(255,255,255,.1);
+#gd{position:absolute;top:56px;right:12px;background:rgba(0,0,0,.75);border:1px solid rgba(255,255,255,.1);
   border-radius:10px;padding:10px 14px;font-family:monospace;font-size:10px;color:rgba(255,255,255,.5);min-width:112px;}
 .gr{display:flex;justify-content:space-between;gap:12px;margin-bottom:3px;}
 .gv{color:#00ff88;}
@@ -57,7 +58,9 @@ body{overflow:hidden;background:#87CEEB;font-family:sans-serif;}
   border:2px solid rgba(255,255,255,.35);background:#000;}
 #vid{width:100%;height:100%;object-fit:cover;}
 
-#btns{position:absolute;bottom:16px;right:12px;display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:46vw;}
+#btns{position:absolute;top:56px;right:12px;display:none;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:66vw;max-height:calc(100vh - 80px);overflow:auto;background:rgba(0,0,0,.65);padding:10px;border-radius:14px;pointer-events:auto;}
+#btns.open{display:flex;}
+#btn-menu{position:absolute;top:12px;right:12px;}
 #cross.hot::before,#cross.hot::after{background:#00ff88}#cross.held::before,#cross.held::after{background:#ffcc00}
 #go{position:absolute;top:48px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);border-radius:10px;padding:6px 12px;font-family:monospace;font-size:11px;color:#fff;white-space:nowrap;}
 #name{padding:12px 18px;border-radius:12px;border:1px solid #00ff88;background:#000;color:#fff;font-size:16px;text-align:center;width:min(260px,80vw);}
@@ -81,7 +84,7 @@ body.stereo #pip{opacity:0;pointer-events:none}
      Muestra tus manos a la cámara trasera.<br>Camina hacia un portal: azul = tu casa · naranja = minijuego.</p>
   <input id="name" maxlength="16" placeholder="Tu nombre" autocomplete="off"/>
   <button id="btn-enter">ENTRAR AL MUNDO</button>
-  <button id="btn-pc">🖥 ENTRAR CON TECLADO / MANDO (sin cámara)</button>
+  <button id="btn-pc">🖥 ENTRAR SIN CÁMARA (pantalla táctil, teclado o mando)</button>
 </div>
 
 <canvas id="c"></canvas>
@@ -116,6 +119,7 @@ body.stereo #pip{opacity:0;pointer-events:none}
 
   <div id="pip"><video id="vid" playsinline autoplay muted></video></div>
 
+  <button class="b" id="btn-menu">☰ MENÚ</button>
   <div id="btns">
     <button class="b" id="btn-cam">📷 CÁMARA</button>
     <button class="b" id="btn-center">⌖ CENTRAR</button>
@@ -132,6 +136,10 @@ body.stereo #pip{opacity:0;pointer-events:none}
     <button class="b" id="btn-w1" style="display:none"></button>
     <button class="b" id="btn-w2" style="display:none"></button>
     <button class="b" id="btn-w3" style="display:none"></button>
+    <button class="b" id="btn-t-st">📊 ESTADO ✓</button>
+    <button class="b" id="btn-t-gd">🧭 DATOS GIRO ✗</button>
+    <button class="b" id="btn-t-pip">📷 VISTA CÁMARA ✓</button>
+    <button class="b" id="btn-t-touch" style="display:none">🎮 JOYSTICK ✓</button>
   </div>
 </div>
 
@@ -845,7 +853,7 @@ function enterWorld(id, sx, sz) {
     world = id; held = null; playerPos.set(sx, 1.6, sz); camera.position.set(sx, 1.6, sz);
     if (id === 'juego') resetArena();
     applyWorldUI(); if (joinRoomFn) connectRoom(); updateCount();
-    toast(id === 'plaza' ? 'PLAZA' : id === 'casa' ? 'MI CASA · mueve los muebles con la mano' : 'MINIJUEGO · lanza las pelotas a los cubos');
+    toast(id === 'plaza' ? 'PLAZA' : id === 'casa' ? 'MI CASA · mueve los muebles · ☰ MENÚ para añadir' : 'MINIJUEGO · lanza las pelotas · ☰ MENÚ para reiniciar');
     fadeEl.style.opacity = 0; fading = false;
   }, 380);
 }
@@ -911,14 +919,60 @@ const dkEl = document.createElement('div');
 dkEl.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:30;max-width:340px;background:rgba(0,0,0,.72);color:#fff;font:12px/1.6 monospace;padding:10px 14px;border-radius:10px;display:none;pointer-events:none';
 dkEl.innerHTML = '<b style="color:#00ff88">CONTROLES</b><br>WASD o flechas: moverte · Shift: correr<br>Ratón: mirar (clic para capturarlo · Esc lo suelta)<br>Clic izquierdo: agarrar · Rueda: acercar / alejar<br>Espacio: saltar · F: pantalla completa · H: ocultar ayuda<br><b style="color:#9ad">MANDO</b>: stick izq. mover · stick der. mirar<br>RT o X: agarrar · RB/LB: acercar / alejar · A: saltar · L3: correr';
 document.body.appendChild(dkEl);
+
+// ─ Controles táctiles en pantalla (joystick + arrastrar para mirar + botones) ─
+const touchEls = [];
+function touchUI() {
+  desk.touch = true; desk.sx = 0; desk.sy = 0; desk.tg = false; desk.tj = false; desk.tz = 0;
+  const css = 'position:fixed;z-index:25;touch-action:none;user-select:none;-webkit-user-select:none;';
+  const cap = (el, id) => { try { el.setPointerCapture(id); } catch (e) {} };
+  const base = document.createElement('div');
+  base.style.cssText = css + 'left:22px;bottom:22px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35)';
+  const knob = document.createElement('div');
+  knob.style.cssText = 'position:absolute;left:45px;top:45px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.55);pointer-events:none';
+  base.appendChild(knob); document.body.appendChild(base); touchEls.push(base);
+  let sid = null;
+  const setStick = e => {
+    const r = base.getBoundingClientRect(); let dx = (e.clientX - r.left - 65) / 55, dy = (e.clientY - r.top - 65) / 55; const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; } desk.sx = dx; desk.sy = -dy; knob.style.transform = 'translate(' + dx * 45 + 'px,' + dy * 45 + 'px)';
+  };
+  base.addEventListener('pointerdown', e => { e.preventDefault(); sid = e.pointerId; cap(base, sid); setStick(e); });
+  base.addEventListener('pointermove', e => { if (e.pointerId === sid) setStick(e); });
+  const sEnd = e => { if (e.pointerId !== sid) return; sid = null; desk.sx = 0; desk.sy = 0; knob.style.transform = ''; };
+  base.addEventListener('pointerup', sEnd); base.addEventListener('pointercancel', sEnd);
+  const mkBtn = (txt, r, b, size, key, val) => {
+    const el = document.createElement('div'); el.textContent = txt;
+    el.style.cssText = css + 'right:' + r + 'px;bottom:' + b + 'px;width:' + size + 'px;height:' + size + 'px;border-radius:50%;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.45);color:#fff;font:bold ' + (size > 70 ? 13 : 12) + 'px sans-serif;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.15';
+    let pid = null;
+    el.addEventListener('pointerdown', e => { e.preventDefault(); pid = e.pointerId; cap(el, pid); desk[key] = val; el.style.background = 'rgba(0,255,136,.45)'; });
+    const up = e => { if (e.pointerId !== pid) return; pid = null; desk[key] = key === 'tz' ? 0 : false; el.style.background = 'rgba(0,0,0,.45)'; };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    document.body.appendChild(el); touchEls.push(el);
+  };
+  mkBtn('✊\nAGARRAR', 20, 130, 88, 'tg', true);
+  mkBtn('⤒\nSALTAR', 122, 130, 66, 'tj', true);
+  mkBtn('＋\nCERCA', 30, 226, 52, 'tz', 1);
+  mkBtn('－\nLEJOS', 92, 226, 52, 'tz', -1);
+  let lid = null, lx = 0, ly = 0;
+  cvs.style.touchAction = 'none';
+  cvs.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch' || lid !== null) return; e.preventDefault(); lid = e.pointerId; lx = e.clientX; ly = e.clientY; cap(cvs, lid); });
+  cvs.addEventListener('pointermove', e => {
+    if (e.pointerId !== lid) return;
+    desk.yaw -= (e.clientX - lx) * .005; desk.pitch = clampN(desk.pitch - (e.clientY - ly) * .005, -1.5, 1.5); lx = e.clientX; ly = e.clientY;
+  });
+  const lEnd = e => { if (e.pointerId === lid) lid = null; };
+  cvs.addEventListener('pointerup', lEnd); cvs.addEventListener('pointercancel', lEnd);
+  $('btn-t-touch').style.display = ''; applyUI();
+}
 function deskInit() {
   desk.on = true; JUMP_ON = false;
   ['pip', 'gi', 'gd', 'arrs', 'hb'].forEach(i => $(i).style.display = 'none');
-  ['btn-cam', 'btn-center', 'btn-inv', 'btn-turn', 'btn-mode', 'btn-swap', 'btn-jump', 'btn-st'].forEach(i => $(i).style.display = 'none');
+  ['btn-cam', 'btn-center', 'btn-inv', 'btn-turn', 'btn-mode', 'btn-swap', 'btn-jump', 'btn-st', 'btn-t-pip', 'btn-t-gd'].forEach(i => $(i).style.display = 'none');
   $('cross').style.display = '';
   $('lg').textContent = 'TECLADO · RATÓN · MANDO'; $('dg').className = 'd on';
   $('lc').textContent = 'SIN CÁMARA'; $('lh').textContent = 'SIN MANOS';
-  dkEl.style.display = 'block'; toast('Haz clic en la pantalla para capturar el ratón'); setTimeout(() => { dkEl.style.display = 'none'; }, 20000);   // la ayuda se oculta sola; H la vuelve a mostrar
+  if (matchMedia('(pointer:coarse)').matches) { touchUI(); goFull(); keepAwake(); toast('Joystick = moverte · arrastra la pantalla = mirar'); }
+  else { dkEl.style.display = 'block'; toast('Haz clic en la pantalla para capturar el ratón'); setTimeout(() => { dkEl.style.display = 'none'; }, 20000); }   // la ayuda se oculta sola; H la vuelve a mostrar
 }
 addEventListener('keydown', e => {
   if (!desk.on || (e.target && e.target.tagName === 'INPUT')) return;
@@ -930,7 +984,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { delete desk.keys[e.code]; });
 addEventListener('blur', () => { desk.keys = {}; desk.mouse = false; desk.drag = false; });
 cvs.addEventListener('mousedown', e => {
-  if (!desk.on) return;
+  if (!desk.on || desk.touch) return;
   if (!desk.locked && e.button === 0) { try { cvs.requestPointerLock(); } catch (er) {} return; }   // el primer clic captura el ratón
   if (e.button === 0) desk.mouse = true; if (e.button === 2) desk.drag = true;
 });
@@ -949,6 +1003,7 @@ function deskTick(dt) {
   let fw = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), st = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
   let run = !!(k.ShiftLeft || k.ShiftRight), jump = !!k.Space, grab = desk.mouse, zoom = 0;
   if (k.ArrowLeft) desk.yaw += 1.8 * dt; if (k.ArrowRight) desk.yaw -= 1.8 * dt;
+  if (desk.touch) { fw += desk.sy; st += desk.sx; grab = grab || desk.tg; jump = jump || desk.tj; zoom += desk.tz; }
   if (p) {
     const b = i => p.buttons[i] && p.buttons[i].pressed, ax = i => dz(p.axes[i] || 0);
     fw -= ax(1); st += ax(0); desk.yaw -= ax(2) * 2.4 * dt; desk.pitch = clampN(desk.pitch - ax(3) * 1.8 * dt, -1.5, 1.5);
@@ -965,6 +1020,24 @@ function deskTick(dt) {
   if (!held) H.sz = .1; else H.sz = clampN(H.sz * Math.exp(-desk.wheel * .0015 + zoom * dt * .9), .05, .2);
   desk.wheel = 0; gest.R = grab ? 'PUÑO' : 'MANO';
 }
+
+
+// ═══════════════ MENÚ: todo lo opcional se activa o desactiva aquí ═══════════════
+const UI = { st: true, gd: false, pip: true, touch: true };
+try { Object.assign(UI, JSON.parse(localStorage.getItem('vr_ui') || '{}')); } catch (e) {}
+function applyUI() {
+  $('st').style.display = UI.st ? '' : 'none';
+  $('gd').style.display = UI.gd && !desk.on ? '' : 'none';
+  $('pip').style.display = UI.pip && !desk.on ? '' : 'none';
+  touchEls.forEach(e => e.style.display = UI.touch ? '' : 'none');
+  if (!UI.touch && desk.touch) { desk.sx = 0; desk.sy = 0; desk.tg = false; desk.tj = false; desk.tz = 0; }
+  const t = (id, txt, on) => { $(id).textContent = txt + ' ' + (on ? '✓' : '✗'); };
+  t('btn-t-st', '📊 ESTADO', UI.st); t('btn-t-gd', '🧭 DATOS GIRO', UI.gd); t('btn-t-pip', '📷 VISTA CÁMARA', UI.pip); t('btn-t-touch', '🎮 JOYSTICK', UI.touch);
+  try { localStorage.setItem('vr_ui', JSON.stringify(UI)); } catch (e) {}
+}
+[['btn-t-st', 'st'], ['btn-t-gd', 'gd'], ['btn-t-pip', 'pip'], ['btn-t-touch', 'touch']].forEach(([id, k]) => $(id).addEventListener('click', () => { UI[k] = !UI[k]; applyUI(); }));
+$('btn-menu').addEventListener('click', () => { const o = $('btns').classList.toggle('open'); $('btn-menu').textContent = o ? '✕ CERRAR' : '☰ MENÚ'; });
+applyUI();
 
 const clock = new THREE.Clock();
 const dir = new THREE.Vector3();
