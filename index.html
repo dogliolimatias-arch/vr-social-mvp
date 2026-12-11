@@ -632,8 +632,17 @@ async function doEnter(pc) {
   initNet();
   requestAnimationFrame(tick);
 }
-$('btn-enter').addEventListener('click', () => doEnter(false));
-$('btn-pc').addEventListener('click', () => doEnter(true));
+// En un ordenador (sin pantalla táctil) el botón grande entra con teclado y ratón; el pequeño usa cámara y manos.
+const deskDefault = !matchMedia('(any-pointer:coarse)').matches;
+if (deskDefault) {
+  $('btn-enter').textContent = 'ENTRAR AL MUNDO · TECLADO Y RATÓN';
+  $('btn-pc').textContent = '📷 ENTRAR CON CÁMARA Y MANOS';
+  const hp = document.createElement('p');
+  hp.innerHTML = '<b>Ordenador:</b> WASD = moverte · ratón = mirar (clic para capturarlo, Esc lo suelta)<br>Clic izquierdo = agarrar · rueda = acercar/alejar · Espacio = saltar · E = teletransporte<br>También funciona con un mando.';
+  $('btn-enter').parentNode.insertBefore(hp, $('btn-enter'));
+}
+$('btn-enter').addEventListener('click', () => doEnter(deskDefault));
+$('btn-pc').addEventListener('click', () => doEnter(!deskDefault));
 
 // ═══════════════ LOOP PRINCIPAL ═══════════════
 // ═══════════════ MANOS 3D + AGARRAR (apuntar con la mano) ═══════════════
