@@ -18,6 +18,7 @@ body{overflow:hidden;background:#87CEEB;font-family:sans-serif;}
 #btn-enter{padding:16px 48px;border:none;border-radius:50px;background:#00ff88;color:#000;
   font-size:16px;font-weight:700;letter-spacing:2px;cursor:pointer;}
 
+#btn-pc{padding:12px 32px;border:1px solid rgba(255,255,255,.4);border-radius:50px;background:transparent;color:#fff;font-size:13px;letter-spacing:1px;cursor:pointer;}
 #hud{position:fixed;inset:0;z-index:10;pointer-events:none;display:none;}
 #hc{position:absolute;inset:0;width:100%;height:100%;}
 
@@ -80,6 +81,7 @@ body.stereo #pip{opacity:0;pointer-events:none}
      Muestra tus manos a la cámara trasera.<br>Camina hacia un portal: azul = tu casa · naranja = minijuego.</p>
   <input id="name" maxlength="16" placeholder="Tu nombre" autocomplete="off"/>
   <button id="btn-enter">ENTRAR AL MUNDO</button>
+  <button id="btn-pc">🖥 ENTRAR CON TECLADO / MANDO (sin cámara)</button>
 </div>
 
 <canvas id="c"></canvas>
@@ -603,8 +605,8 @@ $('btn-fov').addEventListener('click', () => { fi = (fi + 1) % 3; camera.fov = F
 $('btn-inv').addEventListener('click', () => { invert = !invert; $('btn-inv').textContent = invert ? '⇅ INVERTIDO' : '⇅ INVERTIR'; });
 
 try { $('name').value = localStorage.getItem('vr_name') || ''; } catch (e) {}
-$('btn-enter').addEventListener('click', async () => {
-  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+async function doEnter(pc) {
+  if (!pc && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
     const r = await DeviceOrientationEvent.requestPermission().catch(() => 'denied');
     if (r !== 'granted') { alert('Activa el acceso a movimiento y orientación.'); return; }
   }
@@ -614,13 +616,12 @@ $('btn-enter').addEventListener('click', async () => {
   playerPos.set((Math.random() - .5) * 5, 1.6, Math.random() * 2); camera.position.copy(playerPos);
   $('splash').style.display = 'none';
   $('hud').style.display = 'block';
-  goFull(); keepAwake();     // pantalla completa y pantalla siempre encendida al entrar
-  startGyro();
-  initHands();
-  openCamera(null);
+  if (pc) deskInit(); else { goFull(); keepAwake(); startGyro(); initHands(); openCamera(null); }   // móvil: pantalla completa, giroscopio y manos
   initNet();
   requestAnimationFrame(tick);
-});
+}
+$('btn-enter').addEventListener('click', () => doEnter(false));
+$('btn-pc').addEventListener('click', () => doEnter(true));
 
 // ═══════════════ LOOP PRINCIPAL ═══════════════
 // ═══════════════ MANOS 3D + AGARRAR (apuntar con la mano) ═══════════════
@@ -696,9 +697,9 @@ function updateGrab(dt) {
   });
   if (H) { H.cur.position.copy(H.rayL).multiplyScalar(curD); H.pv.scale.set(1, 1, curD); H.cur.material.color.setHex(held ? 0xffcc00 : tgt ? 0x00ff88 : 0xffffff); }
   ring.position.x = playerPos.x; ring.position.z = playerPos.z;
-  if (hudTick % 4 === 0) $('go').textContent = held ? '✊ AGARRADO: ' + held.userData.name + ' · acerca o aleja la mano'
-    : tgt ? '🎯 ' + tgt.userData.name + ' · cierra el puño o pellizca'
-    : vis ? 'Apunta con la mano a un objeto (alcance ' + GRAB_RANGE + ' m)' : 'Muestra la mano derecha a la cámara';
+  if (hudTick % 4 === 0) $('go').textContent = held ? '✊ AGARRADO: ' + held.userData.name + (desk.on ? ' · rueda o RB/LB = acercar/alejar' : ' · acerca o aleja la mano')
+    : tgt ? '🎯 ' + tgt.userData.name + (desk.on ? ' · clic izquierdo o RT = agarrar' : ' · cierra el puño o pellizca')
+    : vis ? (desk.on ? 'Apunta con la mira a un objeto (alcance ' : 'Apunta con la mano a un objeto (alcance ') + GRAB_RANGE + ' m)' : 'Muestra la mano derecha a la cámara';
 }
 
 
@@ -902,6 +903,69 @@ function worldTick(dt) {
   }
 }
 
+
+// ═══════════════ MODO PANTALLA: TECLADO + RATÓN + MANDO ═══════════════
+const desk = { on: false, yaw: 0, pitch: 0, keys: {}, mouse: false, locked: false, drag: false, wheel: 0 };
+const cvs = $('c'), deskE = new THREE.Euler(), clampN = (v, a, b) => Math.min(Math.max(v, a), b);
+const dkEl = document.createElement('div');
+dkEl.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:30;max-width:340px;background:rgba(0,0,0,.72);color:#fff;font:12px/1.6 monospace;padding:10px 14px;border-radius:10px;display:none;pointer-events:none';
+dkEl.innerHTML = '<b style="color:#00ff88">CONTROLES</b><br>WASD o flechas: moverte · Shift: correr<br>Ratón: mirar (clic para capturarlo · Esc lo suelta)<br>Clic izquierdo: agarrar · Rueda: acercar / alejar<br>Espacio: saltar · F: pantalla completa · H: ocultar ayuda<br><b style="color:#9ad">MANDO</b>: stick izq. mover · stick der. mirar<br>RT o X: agarrar · RB/LB: acercar / alejar · A: saltar · L3: correr';
+document.body.appendChild(dkEl);
+function deskInit() {
+  desk.on = true; JUMP_ON = false;
+  ['pip', 'gi', 'gd', 'arrs', 'hb'].forEach(i => $(i).style.display = 'none');
+  ['btn-cam', 'btn-center', 'btn-inv', 'btn-turn', 'btn-mode', 'btn-swap', 'btn-jump', 'btn-st'].forEach(i => $(i).style.display = 'none');
+  $('cross').style.display = '';
+  $('lg').textContent = 'TECLADO · RATÓN · MANDO'; $('dg').className = 'd on';
+  $('lc').textContent = 'SIN CÁMARA'; $('lh').textContent = 'SIN MANOS';
+  dkEl.style.display = 'block'; toast('Haz clic en la pantalla para capturar el ratón'); setTimeout(() => { dkEl.style.display = 'none'; }, 20000);   // la ayuda se oculta sola; H la vuelve a mostrar
+}
+addEventListener('keydown', e => {
+  if (!desk.on || (e.target && e.target.tagName === 'INPUT')) return;
+  desk.keys[e.code] = true;
+  if (e.code === 'KeyH') dkEl.style.display = dkEl.style.display === 'none' ? 'block' : 'none';
+  if (e.code === 'KeyF' && !e.repeat) goFull();
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+});
+addEventListener('keyup', e => { delete desk.keys[e.code]; });
+addEventListener('blur', () => { desk.keys = {}; desk.mouse = false; desk.drag = false; });
+cvs.addEventListener('mousedown', e => {
+  if (!desk.on) return;
+  if (!desk.locked && e.button === 0) { try { cvs.requestPointerLock(); } catch (er) {} return; }   // el primer clic captura el ratón
+  if (e.button === 0) desk.mouse = true; if (e.button === 2) desk.drag = true;
+});
+addEventListener('mouseup', e => { if (e.button === 0) desk.mouse = false; if (e.button === 2) desk.drag = false; });
+cvs.addEventListener('contextmenu', e => { if (desk.on) e.preventDefault(); });
+document.addEventListener('pointerlockchange', () => { desk.locked = document.pointerLockElement === cvs; if (!desk.locked) desk.mouse = false; });
+addEventListener('mousemove', e => {
+  if (!desk.on || !(desk.locked || desk.drag)) return;
+  desk.yaw -= e.movementX * .0022; desk.pitch = clampN(desk.pitch - e.movementY * .0022, -1.5, 1.5);
+});
+addEventListener('wheel', e => { if (desk.on) desk.wheel += e.deltaY; }, { passive: true });
+addEventListener('gamepadconnected', () => { if (desk.on) toast('MANDO CONECTADO'); });
+function padState() { const ps = navigator.getGamepads ? navigator.getGamepads() : []; for (const p of ps) if (p && p.connected) return p; return null; }
+function deskTick(dt) {
+  const k = desk.keys, p = padState(), dz = v => Math.abs(v) < .18 ? 0 : v;
+  let fw = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), st = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+  let run = !!(k.ShiftLeft || k.ShiftRight), jump = !!k.Space, grab = desk.mouse, zoom = 0;
+  if (k.ArrowLeft) desk.yaw += 1.8 * dt; if (k.ArrowRight) desk.yaw -= 1.8 * dt;
+  if (p) {
+    const b = i => p.buttons[i] && p.buttons[i].pressed, ax = i => dz(p.axes[i] || 0);
+    fw -= ax(1); st += ax(0); desk.yaw -= ax(2) * 2.4 * dt; desk.pitch = clampN(desk.pitch - ax(3) * 1.8 * dt, -1.5, 1.5);
+    run = run || b(10); jump = jump || b(0); grab = grab || b(7) || b(2); zoom = (b(5) ? 1 : 0) - (b(4) ? 1 : 0);
+  }
+  const m = Math.hypot(fw, st); if (m > 1) { fw /= m; st /= m; }
+  const sp = (run ? 5.2 : 3.2) * dt, sy = Math.sin(desk.yaw), cy = Math.cos(desk.yaw);
+  playerPos.x += (-sy * fw + cy * st) * sp; playerPos.z += (-cy * fw - sy * st) * sp;
+  if (jump && jy === 0 && jv === 0 && jcd <= 0) { jv = 3.4; jcd = .6; }
+  camera.quaternion.setFromEuler(deskE.set(desk.pitch, desk.yaw, 0, 'YXZ'));
+  const H = hv.R || (hv.R = makeHand(0x00ff88));          // "mano" virtual fija en la mira: reutiliza todo el sistema de agarre
+  H.g.visible = true; H.seen = performance.now(); H.fresh = false; H.pv.visible = false; H.rayL.set(0, 0, -1);
+  camera.updateMatrixWorld(); H.rayW.set(0, 0, -1).transformDirection(camera.matrixWorld);
+  if (!held) H.sz = .1; else H.sz = clampN(H.sz * Math.exp(-desk.wheel * .0015 + zoom * dt * .9), .05, .2);
+  desk.wheel = 0; gest.R = grab ? 'PUÑO' : 'MANO';
+}
+
 const clock = new THREE.Clock();
 const dir = new THREE.Vector3();
 let firstGyro = true, hudTick = 0;
@@ -940,6 +1004,7 @@ function tick() {
   const pvel = (pitch - prevP) / Math.max(dt, .001); prevP = pitch; jcd -= dt;
   if (JUMP_ON && jumpInit && jy === 0 && jcd <= 0 && pvel > JUMP_V) { jv = 3.4; jcd = .8; }   // levantar la vista rápido = saltar
   if (jy > 0 || jv > 0) { jv -= 9.8 * dt; jy += jv * dt; if (jy <= 0) { jy = 0; jv = 0; } }
+  if (desk.on) deskTick(dt);
   camera.position.set(playerPos.x, 1.6 + jy, playerPos.z);
 
   if (++hudTick % 4 === 0) {
