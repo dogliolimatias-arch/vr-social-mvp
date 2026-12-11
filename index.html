@@ -633,7 +633,7 @@ async function doEnter(pc) {
   requestAnimationFrame(tick);
 }
 // En un ordenador (sin pantalla táctil) el botón grande entra con teclado y ratón; el pequeño usa cámara y manos.
-const deskDefault = !matchMedia('(any-pointer:coarse)').matches;
+const deskDefault = matchMedia('(pointer:fine)').matches && matchMedia('(hover:hover)').matches;   // puntero principal = ratón (aunque el portátil tenga pantalla táctil)
 if (deskDefault) {
   $('btn-enter').textContent = 'ENTRAR AL MUNDO · TECLADO Y RATÓN';
   $('btn-pc').textContent = '📷 ENTRAR CON CÁMARA Y MANOS';
