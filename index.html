@@ -79,6 +79,7 @@ body.stereo #pip{opacity:0;pointer-events:none}
   <p>Mueve el móvil para mirar.<br>
      Mano izquierda: índice = caminar · V = retroceder.<br>
      Palma o puño = parar.<br>
+     Pellizco izquierdo: mantén y suelta = teletransporte.<br>
      Mano derecha: pellizca o cierra el puño para agarrar lo que apuntas con la mira.<br>
      Mantén la mirada a un lado = el mundo gira.<br>
      Muestra tus manos a la cámara trasera.<br>Camina hacia un portal: azul = tu casa · naranja = minijuego.</p>
@@ -140,6 +141,9 @@ body.stereo #pip{opacity:0;pointer-events:none}
     <button class="b" id="btn-t-gd">🧭 DATOS GIRO ✗</button>
     <button class="b" id="btn-t-pip">📷 VISTA CÁMARA ✓</button>
     <button class="b" id="btn-t-touch" style="display:none">🎮 JOYSTICK ✓</button>
+    <button class="b" id="btn-t-vig">🌀 VIÑETA ✓</button>
+    <button class="b" id="btn-t-snap">↺ GIRO A SALTOS ✗</button>
+    <button class="b" id="btn-t-bub">🫧 ESPACIO PERSONAL ✓</button>
   </div>
 </div>
 
@@ -570,7 +574,7 @@ async function initNet() {
   } catch (e) { console.warn('net', e); $('dn').className = 'd warn'; $('ln').textContent = 'SOLO (sin red)'; }
 }
 function netTick(dt) {
-  remotes.forEach(a => { a.root.position.lerp(a.tp, .25); a.head.quaternion.slerp(a.tq, .25); });
+  remotes.forEach(a => { a.root.position.lerp(a.tp, .25); a.head.quaternion.slerp(a.tq, .25); a.root.visible = !(UI.bub && camera.position.distanceTo(a.root.position) < .9); });   // espacio personal: quien se acerca demasiado se oculta
   netT += dt;
   if (sendPose && netT > .1) {
     netT = 0; const r = v => +v.toFixed(2), q = camera.quaternion;
@@ -917,7 +921,7 @@ const desk = { on: false, yaw: 0, pitch: 0, keys: {}, mouse: false, locked: fals
 const cvs = $('c'), deskE = new THREE.Euler(), clampN = (v, a, b) => Math.min(Math.max(v, a), b);
 const dkEl = document.createElement('div');
 dkEl.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:30;max-width:340px;background:rgba(0,0,0,.72);color:#fff;font:12px/1.6 monospace;padding:10px 14px;border-radius:10px;display:none;pointer-events:none';
-dkEl.innerHTML = '<b style="color:#00ff88">CONTROLES</b><br>WASD o flechas: moverte · Shift: correr<br>Ratón: mirar (clic para capturarlo · Esc lo suelta)<br>Clic izquierdo: agarrar · Rueda: acercar / alejar<br>Espacio: saltar · F: pantalla completa · H: ocultar ayuda<br><b style="color:#9ad">MANDO</b>: stick izq. mover · stick der. mirar<br>RT o X: agarrar · RB/LB: acercar / alejar · A: saltar · L3: correr';
+dkEl.innerHTML = '<b style="color:#00ff88">CONTROLES</b><br>WASD o flechas: moverte · Shift: correr<br>Ratón: mirar (clic para capturarlo · Esc lo suelta)<br>Clic izquierdo: agarrar · Rueda: acercar / alejar<br>Espacio: saltar · E: mantén y suelta = teletransporte<br>F: pantalla completa · H: ocultar ayuda<br><b style="color:#9ad">MANDO</b>: stick izq. mover · stick der. mirar<br>RT o X: agarrar · RB/LB: acercar / alejar · A: saltar · Y: teletransporte · L3: correr';
 document.body.appendChild(dkEl);
 
 // ─ Controles táctiles en pantalla (joystick + arrastrar para mirar + botones) ─
@@ -1023,7 +1027,7 @@ function deskTick(dt) {
 
 
 // ═══════════════ MENÚ: todo lo opcional se activa o desactiva aquí ═══════════════
-const UI = { st: true, gd: false, pip: true, touch: true };
+const UI = { st: true, gd: false, pip: true, touch: true, vig: true, snap: false, bub: true };
 try { Object.assign(UI, JSON.parse(localStorage.getItem('vr_ui') || '{}')); } catch (e) {}
 function applyUI() {
   $('st').style.display = UI.st ? '' : 'none';
@@ -1032,13 +1036,51 @@ function applyUI() {
   touchEls.forEach(e => e.style.display = UI.touch ? '' : 'none');
   if (!UI.touch && desk.touch) { desk.sx = 0; desk.sy = 0; desk.tg = false; desk.tj = false; desk.tz = 0; }
   const t = (id, txt, on) => { $(id).textContent = txt + ' ' + (on ? '✓' : '✗'); };
-  t('btn-t-st', '📊 ESTADO', UI.st); t('btn-t-gd', '🧭 DATOS GIRO', UI.gd); t('btn-t-pip', '📷 VISTA CÁMARA', UI.pip); t('btn-t-touch', '🎮 JOYSTICK', UI.touch);
+  t('btn-t-st', '📊 ESTADO', UI.st); t('btn-t-gd', '🧭 DATOS GIRO', UI.gd); t('btn-t-pip', '📷 VISTA CÁMARA', UI.pip); t('btn-t-touch', '🎮 JOYSTICK', UI.touch); t('btn-t-vig', '🌀 VIÑETA', UI.vig); t('btn-t-snap', '↺ GIRO A SALTOS', UI.snap); t('btn-t-bub', '🫧 ESPACIO PERSONAL', UI.bub);
   try { localStorage.setItem('vr_ui', JSON.stringify(UI)); } catch (e) {}
 }
-[['btn-t-st', 'st'], ['btn-t-gd', 'gd'], ['btn-t-pip', 'pip'], ['btn-t-touch', 'touch']].forEach(([id, k]) => $(id).addEventListener('click', () => { UI[k] = !UI[k]; applyUI(); }));
+[['btn-t-st', 'st'], ['btn-t-gd', 'gd'], ['btn-t-pip', 'pip'], ['btn-t-touch', 'touch'], ['btn-t-vig', 'vig'], ['btn-t-snap', 'snap'], ['btn-t-bub', 'bub']].forEach(([id, k]) => $(id).addEventListener('click', () => { UI[k] = !UI[k]; applyUI(); }));
 $('btn-menu').addEventListener('click', () => { const o = $('btns').classList.toggle('open'); $('btn-menu').textContent = o ? '✕ CERRAR' : '☰ MENÚ'; });
 applyUI();
 
+
+// ═══════════════ COMODIDAD: viñeta, giro a saltos, teletransporte ═══════════════
+let snapT = 0, vigO = 0, tpAim = false, tpPt = null, tpCD = 0; const lastP = new THREE.Vector3();
+const vig = document.createElement('div');
+vig.style.cssText = 'position:fixed;inset:0;z-index:20;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 42%,rgba(0,0,0,.9) 100%)';
+document.body.appendChild(vig);
+const tpMark = new THREE.Mesh(new THREE.RingGeometry(.35, .5, 32), new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide, transparent: true, opacity: .85, depthTest: false, fog: false }));
+tpMark.rotation.x = -Math.PI / 2; tpMark.visible = false; tpMark.renderOrder = 999; scene.add(tpMark);
+const tpDir = new THREE.Vector3();
+function clampToWorld(x, z) {
+  if (world === 'casa') return [HC.x + clampN(x - HC.x, -5.2, 5.2), HC.z + clampN(z - HC.z, -5.2, 5.2)];
+  if (world === 'juego') { const dx = x - AC.x, dz = z - AC.z, d = Math.hypot(dx, dz); return d > 11 ? [AC.x + dx / d * 11, AC.z + dz / d * 11] : [x, z]; }
+  return [x, z];
+}
+function tpWanted() {
+  if (!desk.on) return gest.L === 'PELLIZCO';                       // móvil con manos: pellizco izquierdo
+  const p = padState(); return !!(desk.keys.KeyE || (p && p.buttons[3] && p.buttons[3].pressed));   // pantalla: E o botón Y
+}
+function comfortTick(dt) {
+  const d = Math.hypot(playerPos.x - lastP.x, playerPos.z - lastP.z), hs = d > 1 ? 0 : d / Math.max(dt, .001);   // salto grande (portal o teletransporte) no cuenta
+  lastP.copy(playerPos);
+  const target = UI.vig ? Math.min(hs / 3, 1) * .9 : 0;
+  vigO += (target - vigO) * Math.min(1, dt * 6); vig.style.opacity = vigO.toFixed(3);
+  tpCD -= dt;
+  const want = tpWanted() && tpCD <= 0 && !fading;
+  if (want) {
+    camera.getWorldDirection(tpDir); tpPt = null;
+    if (tpDir.y < -.05) {
+      const t = -camera.position.y / tpDir.y, hl = Math.hypot(tpDir.x, tpDir.z), dist = Math.min(t * hl, 14);
+      if (dist > 1.2 && hl > .01) tpPt = clampToWorld(playerPos.x + tpDir.x / hl * dist, playerPos.z + tpDir.z / hl * dist);
+    }
+    tpAim = true; tpMark.visible = !!tpPt; if (tpPt) tpMark.position.set(tpPt[0], .06, tpPt[1]);
+  } else if (tpAim) {                                              // al soltar: salta al punto marcado
+    tpAim = false; tpMark.visible = false;
+    if (tpPt) { playerPos.x = tpPt[0]; playerPos.z = tpPt[1]; lastP.copy(playerPos); tpCD = .6; fadeEl.style.opacity = .75; setTimeout(() => { fadeEl.style.opacity = 0; }, 130); }
+    tpPt = null;
+  }
+}
 const clock = new THREE.Clock();
 const dir = new THREE.Vector3();
 let firstGyro = true, hudTick = 0;
@@ -1050,7 +1092,8 @@ function tick() {
   if (haveGyro) {
     if (autoTurn) {   // mantener la mirada a un lado = el mundo sigue girando
       const dy = ((G.alpha - alphaOff + 540) % 360) - 180, ex = Math.abs(dy) - TURN_T;
-      if (ex > 0) turnAcc += Math.sign(dy) * Math.min(ex / 30, 1) * TURN_RATE * dt;
+      snapT -= dt;
+      if (ex > 0) { if (UI.snap) { if (snapT <= 0) { turnAcc += Math.sign(dy) * 30; snapT = .45; } } else turnAcc += Math.sign(dy) * Math.min(ex / 30, 1) * TURN_RATE * dt; }
     }
     updateTarget();
     if (firstGyro) { camera.quaternion.copy(target); firstGyro = false; }
@@ -1091,6 +1134,7 @@ function tick() {
   netTick(dt);
   updateGrab(dt);
   worldTick(dt);
+  comfortTick(dt);
   windU.value += dt; pond.material.color.setHSL(.55, .55, .35 + .03 * Math.sin(windU.value * 1.5));
   sky.position.copy(camera.position);
   clouds.forEach(c => { c.position.x += dt * 1.5; if (c.position.x > 170) c.position.x = -170; });
