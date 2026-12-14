@@ -58,8 +58,14 @@ body{overflow:hidden;background:#87CEEB;font-family:sans-serif;}
   border:2px solid rgba(255,255,255,.35);background:#000;}
 #vid{width:100%;height:100%;object-fit:cover;}
 
-#btns{position:absolute;top:56px;right:12px;display:none;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:66vw;max-height:calc(100vh - 80px);overflow:auto;background:rgba(0,0,0,.65);padding:10px;border-radius:14px;pointer-events:auto;}
+#btns{position:absolute;top:56px;right:12px;display:none;flex-direction:column;gap:6px;width:min(92vw,400px);max-height:calc(100vh - 80px);overflow:auto;background:rgba(0,0,0,.65);padding:10px;border-radius:14px;pointer-events:auto;}
 #btns.open{display:flex;}
+.sg{border:1px solid rgba(255,255,255,.18);border-radius:10px;overflow:hidden;flex:none}
+.sh{padding:9px 12px;font-family:monospace;font-size:12px;letter-spacing:1px;color:#00ff88;cursor:pointer;background:rgba(255,255,255,.06);user-select:none}
+.sh::after{content:'▸';float:right}.sg.open .sh::after{content:'▾'}
+.sb{display:none;flex-wrap:wrap;gap:6px;padding:8px}.sg.open .sb{display:flex}
+body.m-desk .vronly{display:none!important}
+#btn-reset{border-color:rgba(255,90,90,.6)}
 #btn-menu{position:absolute;top:12px;right:12px;}
 #cross.hot::before,#cross.hot::after{background:#00ff88}#cross.held::before,#cross.held::after{background:#ffcc00}
 #go{position:absolute;top:48px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);border-radius:10px;padding:6px 12px;font-family:monospace;font-size:11px;color:#fff;white-space:nowrap;}
@@ -120,30 +126,41 @@ body.stereo #pip{opacity:0;pointer-events:none}
   <button class="b" id="btn-menu">☰ MENÚ</button>
   <button class="b" id="btn-snd" style="display:none;position:absolute;bottom:20px;left:50%;transform:translateX(-50%)">🔊 ACTIVAR SONIDO</button>
   <div id="btns">
-    <button class="b" id="btn-ctl">🎛 CONTROL</button>
-    <button class="b" id="btn-cam">📷 CÁMARA</button>
-    <button class="b" id="btn-center">⌖ CENTRAR</button>
-    <button class="b" id="btn-inv">⇅ INVERTIR</button>
-    <button class="b" id="btn-turn">↻ GIRO AUTO ✓</button>
-    <button class="b" id="btn-mode">🖐 MOVER: GESTO</button>
-    <button class="b" id="btn-swap">⇄ MANOS</button>
-    <button class="b" id="btn-rng">📏 RANGO 5 m</button>
-    <button class="b" id="btn-q">✨ CALIDAD: AUTO</button>
-    <button class="b" id="btn-jump">⤒ SALTO ✓</button>
-    <button class="b" id="btn-st">🥽 CARDBOARD</button>
-    <button class="b" id="btn-fs">⛶ PANTALLA</button>
-    <button class="b" id="btn-fov">🔍 FOV 95°</button>
-    <button class="b" id="btn-w1" style="display:none"></button>
-    <button class="b" id="btn-w2" style="display:none"></button>
-    <button class="b" id="btn-w3" style="display:none"></button>
-    <button class="b" id="btn-t-st">📊 ESTADO ✓</button>
-    <button class="b" id="btn-t-gd">🧭 DATOS GIRO ✗</button>
-    <button class="b" id="btn-t-pip">📷 VISTA CÁMARA ✓</button>
-    <button class="b" id="btn-t-touch" style="display:none">🎮 JOYSTICK ✓</button>
-    <button class="b" id="btn-t-vig">🌀 VIÑETA ✓</button>
-    <button class="b" id="btn-t-snap">↺ GIRO A SALTOS ✗</button>
-    <button class="b" id="btn-t-bub">🫧 ESPACIO PERSONAL ✓</button>
-    <button class="b" id="btn-t-npc">👥 PERSONAS SIMULADAS ✓</button>
+    <div class="sg" data-k="mundo"><div class="sh">🌍 MUNDO</div><div class="sb">
+      <button class="b" id="btn-w1" style="display:none"></button>
+      <button class="b" id="btn-w2" style="display:none"></button>
+      <button class="b" id="btn-w3" style="display:none"></button>
+      <button class="b" id="btn-center">⌖ CENTRAR VISTA</button>
+      <button class="b" id="btn-fs">⛶ PANTALLA COMPLETA</button>
+    </div></div>
+    <div class="sg" data-k="ctl"><div class="sh">🕹 CONTROLES</div><div class="sb">
+      <button class="b" id="btn-ctl">🎛 CONTROL</button>
+      <button class="b vronly" id="btn-mode">🖐 MOVER: GESTO</button>
+      <button class="b vronly" id="btn-swap">⇄ MANOS</button>
+      <button class="b vronly" id="btn-rng">📏 RANGO 5 m</button>
+      <button class="b vronly" id="btn-jump">⤒ SALTO ✓</button>
+      <button class="b vronly" id="btn-turn">↻ GIRO AUTO ✓</button>
+      <button class="b" id="btn-t-touch" style="display:none">🎮 JOYSTICK ✓</button>
+    </div></div>
+    <div class="sg" data-k="pan"><div class="sh">🖥 PANTALLA Y CÁMARA</div><div class="sb">
+      <button class="b vronly" id="btn-cam">📷 CÁMARA</button>
+      <button class="b vronly" id="btn-t-pip">📷 VISTA CÁMARA ✓</button>
+      <button class="b" id="btn-fov">🔍 FOV 95°</button>
+      <button class="b" id="btn-q">✨ CALIDAD: AUTO</button>
+      <button class="b" id="btn-t-vig">🌀 VIÑETA ✓</button>
+      <button class="b vronly" id="btn-st">🥽 CARDBOARD</button>
+    </div></div>
+    <div class="sg" data-k="soc"><div class="sh">👥 SOCIAL E INFO</div><div class="sb">
+      <button class="b" id="btn-t-npc">👥 PERSONAS SIMULADAS ✓</button>
+      <button class="b" id="btn-t-bub">🫧 ESPACIO PERSONAL ✓</button>
+      <button class="b" id="btn-t-st">📊 ESTADO Y FPS ✓</button>
+    </div></div>
+    <div class="sg" data-k="adv"><div class="sh">⚙ AVANZADO</div><div class="sb">
+      <button class="b vronly" id="btn-inv">⇅ INVERTIR</button>
+      <button class="b vronly" id="btn-t-snap">↺ GIRO A SALTOS ✗</button>
+      <button class="b vronly" id="btn-t-gd">🧭 DATOS GIRO ✗</button>
+      <button class="b" id="btn-reset">↺ RESTABLECER TODO</button>
+    </div></div>
   </div>
 </div>
 
@@ -173,7 +190,7 @@ addEventListener('resize', () => {
 
 // ─ Cielo, nubes, luz ─
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; let shF = 0;
 scene.fog = new THREE.Fog(0xcfe5f2, 30, 150);
 renderer.setClearColor(0xcfe5f2);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(400,24,12), new THREE.ShaderMaterial({
@@ -197,7 +214,8 @@ sun.shadow.bias=-0.0006; scene.add(sun, sun.target);
 
 // ─ Helpers ─
 const std=(c,f)=>new THREE.MeshStandardMaterial({color:c,roughness:.95,metalness:0,flatShading:!!f});
-function mk(g,c,f,x,y,z){const m=new THREE.Mesh(g,std(c,f));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;scene.add(m);return m;}
+let scenOn=false;const scen=[];
+function mk(g,c,f,x,y,z){const m=new THREE.Mesh(g,std(c,f));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;scene.add(m);if(scenOn)scen.push(m);return m;}
 function blobGeo(r,d=1,j=.16){const g=new THREE.IcosahedronGeometry(r,d),p=g.attributes.position;
   for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=1+j*Math.sin(x*12.9+y*7.7+z*5.3);p.setXYZ(i,x*k,y*k,z*k);}
   g.computeVertexNormals();return g;}
@@ -211,6 +229,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshStand
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
 
 // ─ Árboles ─
+scenOn=true;
 function oak(x,z,s){mk(new THREE.CylinderGeometry(.22*s,.38*s,3.4*s,7),0x5b3a22,false,x,1.7*s,z);
   [[0,4.6,0,2.1,0x2f7a2c],[-1.3,3.9,.4,1.5,0x2a6d27],[1.3,4,-.3,1.6,0x37862f],[.2,6,.2,1.4,0x3f9435]]
   .forEach(([a,b,c,r,col])=>mk(blobGeo(r*s),col,true,x+a*s,b*s,z+c*s));}
@@ -218,6 +237,7 @@ function pine(x,z,s){mk(new THREE.CylinderGeometry(.18*s,.3*s,2*s,6),0x4a2f1b,fa
   for(let i=0;i<4;i++)mk(new THREE.ConeGeometry((2.1-i*.45)*s,2.2*s,8),0x1f5a2e,true,x,(2.6+i*1.4)*s,z);}
 oak(0,-7,1.2); oak(13,-22,.9); oak(-9,-19,1); oak(18,-14,1.1); oak(-20,-6,.95);
 pine(-18,-12,1.1); pine(8,-30,1.3); pine(-6,-34,1.2); pine(22,-26,1); pine(-26,-24,1.4); pine(4,16,1.1); pine(-12,12,1);
+scenOn=false;
 
 // ─ Hierba y flores (instanciadas) ─
 const dm=new THREE.Object3D(), col=new THREE.Color();
@@ -384,13 +404,14 @@ const winMats = [0, 1, 2].map(() => {
   });
   return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: .85, color: 0xb8c0d8, roughness: .6, metalness: .2 });
 });
+const skyline = [];
 const NEON = [0x00ff88, 0xff3df0, 0x33c8ff, 0xffb02e];
 for (let i = 0; i < 26; i++) {
   const a = i / 26 * 6.283 + Math.random() * .12, d = 62 + Math.random() * 34, w = 7 + Math.random() * 8, dp = 7 + Math.random() * 8, h = 22 + Math.random() * 46;
   const g = new THREE.BoxGeometry(w, h, dp), uv = g.attributes.uv;
   for (let j = 0; j < uv.count; j++) uv.setXY(j, uv.getX(j) * (w + dp) / 18, uv.getY(j) * h / 40);
-  const b = new THREE.Mesh(g, winMats[i % 3]); b.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d - 8); b.rotation.y = -a; scene.add(b);
-  if (i % 3 === 0) { const r = new THREE.Mesh(new THREE.BoxGeometry(w + .4, .5, dp + .4), new THREE.MeshBasicMaterial({ color: NEON[i % 4], toneMapped: false })); r.position.set(b.position.x, h + .25, b.position.z); r.rotation.y = -a; scene.add(r); }
+  const b = new THREE.Mesh(g, winMats[i % 3]); b.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d - 8); b.rotation.y = -a; scene.add(b); skyline.push(b);
+  if (i % 3 === 0) { const r = new THREE.Mesh(new THREE.BoxGeometry(w + .4, .5, dp + .4), new THREE.MeshBasicMaterial({ color: NEON[i % 4], toneMapped: false })); r.position.set(b.position.x, h + .25, b.position.z); r.rotation.y = -a; scene.add(r); skyline.push(r); }
 }
 
 // ─ Texturas en los objetos agarrables de la plaza ─
@@ -405,6 +426,7 @@ function setQuality(q) {
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
 }
 setQuality(2);
+scene.fog.near = 28; scene.fog.far = 125;
 function fpsTick(dt) {
   fpsAcc += dt; fpsN++;
   if (fpsAcc >= 1) {
@@ -416,6 +438,7 @@ function fpsTick(dt) {
 let jy = 0, jv = 0, jcd = 0, prevP = 0, jumpInit = false, JUMP_ON = true; const JUMP_V = 110;   // grados/s al levantar la vista
 let stereo = false;
 function renderFrame() {
+  if ((shF++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
   if (!stereo) { renderer.render(scene, camera); return; }
   const w = innerWidth, h = innerHeight;
   renderer.setScissorTest(true);
@@ -1134,7 +1157,7 @@ for (let i = 0; i < 6; i++) addNPC(26 + i, 'club', CL.x + (i % 2 ? 1 : -1) * rnd
 function npcTick(dt) {
   const t = performance.now() / 1000, ph = (t / BEAT) % 1, pulse = Math.pow(1 - ph, 3);
   npcs.forEach(n => {
-    const r = n.a.root, on = UI.npc && n.w === world; r.visible = on && camera.position.distanceTo(r.position) > .9;
+    const r = n.a.root, on = UI.npc && n.w === world; r.visible = on && !n.far && camera.position.distanceTo(r.position) > .9;
     if (!on) return;
     if (n.w === 'plaza') {
       if (n.wait > 0) n.wait -= dt;
@@ -1156,6 +1179,17 @@ function npcTick(dt) {
   });
 }
 
+// ─ Detalle por distancia ─
+let lodT = 0;
+function lodTick(dt) {
+  lodT -= dt; if (lodT > 0) return; lodT = .3;
+  const px = playerPos.x, pz = playerPos.z;
+  scen.forEach(m => { const d = Math.hypot(m.position.x - px, m.position.z - pz); m.visible = d < 125; const c = d < 30; if (m.castShadow !== c) m.castShadow = c; });
+  skyline.forEach(m => { m.visible = Math.hypot(m.position.x - px, m.position.z - pz) < 135; });
+  npcs.forEach(n => { const r = n.a.root, d = Math.hypot(r.position.x - px, r.position.z - pz), c = d < 16;
+    if (n.cs !== c) { n.cs = c; r.traverse(o => { if (o.isMesh) o.castShadow = c; }); }
+    if (d > 50) n.far = true; else n.far = false; });
+}
 // ─ Cambio de mundo ─
 function applyWorldUI() {
   const b = [$('btn-w1'), $('btn-w2'), $('btn-w3')];
@@ -1183,7 +1217,7 @@ $('btn-w2').addEventListener('click', () => {
 $('btn-w3').addEventListener('click', () => { if (world === 'casa') removeFurn(); });
 
 function worldTick(dt) {
-  wt += dt; portalCD -= dt; clubTick(dt); npcTick(dt);
+  wt += dt; portalCD -= dt; clubTick(dt); npcTick(dt); lodTick(dt);
   portals.forEach(p => { p.disc.material.opacity = .3 + .12 * Math.sin(wt * 3 + p.x); });
   if (portalCD <= 0 && !fading) for (const p of portals) {
     if (p.world === world && Math.hypot(playerPos.x - p.x, playerPos.z - p.z) < .8) { enterWorld(p.target, p.spawn[0], p.spawn[1]); break; }
@@ -1372,12 +1406,20 @@ function applyUI() {
   touchEls.forEach(e => e.style.display = (UI.touch && desk.on && desk.touch) ? '' : 'none');
   if (!UI.touch && desk.touch) { desk.sx = 0; desk.sy = 0; desk.tg = false; desk.tj = false; desk.tz = 0; }
   const t = (id, txt, on) => { $(id).textContent = txt + ' ' + (on ? '✓' : '✗'); };
-  t('btn-t-st', '📊 ESTADO', UI.st); t('btn-t-gd', '🧭 DATOS GIRO', UI.gd); t('btn-t-pip', '📷 VISTA CÁMARA', UI.pip); t('btn-t-touch', '🎮 JOYSTICK', UI.touch); t('btn-t-vig', '🌀 VIÑETA', UI.vig); t('btn-t-snap', '↺ GIRO A SALTOS', UI.snap); t('btn-t-bub', '🫧 ESPACIO PERSONAL', UI.bub); t('btn-t-npc', '👥 PERSONAS SIMULADAS', UI.npc);
+  t('btn-t-st', '📊 ESTADO Y FPS', UI.st); t('btn-t-gd', '🧭 DATOS GIRO', UI.gd); t('btn-t-pip', '📷 VISTA CÁMARA', UI.pip); t('btn-t-touch', '🎮 JOYSTICK', UI.touch); t('btn-t-vig', '🌀 VIÑETA', UI.vig); t('btn-t-snap', '↺ GIRO A SALTOS', UI.snap); t('btn-t-bub', '🫧 ESPACIO PERSONAL', UI.bub); t('btn-t-npc', '👥 PERSONAS SIMULADAS', UI.npc);
   try { localStorage.setItem('vr_ui', JSON.stringify(UI)); } catch (e) {}
 }
 [['btn-t-st', 'st'], ['btn-t-gd', 'gd'], ['btn-t-pip', 'pip'], ['btn-t-touch', 'touch'], ['btn-t-vig', 'vig'], ['btn-t-snap', 'snap'], ['btn-t-bub', 'bub'], ['btn-t-npc', 'npc']].forEach(([id, k]) => $(id).addEventListener('click', () => { UI[k] = !UI[k]; applyUI(); }));
-$('btn-menu').addEventListener('click', () => { const o = $('btns').classList.toggle('open'); $('btn-menu').textContent = o ? '✕ CERRAR' : '☰ MENÚ'; if (o && document.pointerLockElement) document.exitPointerLock(); });
+$('btn-menu').addEventListener('click', () => { document.body.classList.toggle('m-desk', mode === 'desk'); const o = $('btns').classList.toggle('open'); $('btn-menu').textContent = o ? '✕ CERRAR' : '☰ MENÚ'; if (o && document.pointerLockElement) document.exitPointerLock(); });
 applyUI();
+let SEC = { mundo: 1 }; try { Object.assign(SEC, JSON.parse(localStorage.getItem('vr_sec') || '{}')); } catch (e) {}
+document.querySelectorAll('.sg').forEach(g => { const k = g.dataset.k; g.classList.toggle('open', !!SEC[k]);
+  g.firstElementChild.addEventListener('click', () => { const o = g.classList.toggle('open'); SEC[k] = o ? 1 : 0; try { localStorage.setItem('vr_sec', JSON.stringify(SEC)); } catch (e) {} }); });
+let rstT = 0;
+$('btn-reset').addEventListener('click', () => {
+  if (!rstT) { $('btn-reset').textContent = '¿SEGURO? TOCÁ OTRA VEZ'; rstT = setTimeout(() => { rstT = 0; $('btn-reset').textContent = '↺ RESTABLECER TODO'; }, 3500); return; }
+  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
+});
 
 
 // ═══════════════ COMODIDAD: viñeta, giro a saltos, teletransporte ═══════════════
