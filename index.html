@@ -1024,14 +1024,14 @@ function resetArena() {
 resetArena();
 
 // ─ CLUB DJ MATT ID ─
-const BEAT = 60 / 124, CLUB_VID = 'pxGvBsBQD-o', CLUB_START = 3600;
+const BEAT = 60 / 124, CLUB_VID = '0hS48dlOd9I', CLUB_START = 3600;
 const cMat = (c, r) => new THREE.MeshStandardMaterial({ color: c, roughness: r === undefined ? .85 : r });
 const bMat = c => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
 function cbox(w, h, d, x, y, z, mat) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(CL.x + x, y, CL.z + z); m.receiveShadow = true; scene.add(m); return m; }
 const clubWall = new THREE.MeshStandardMaterial({ color: 0xffffff, map: panelTex, emissive: 0xffffff, emissiveMap: panelTex, emissiveIntensity: .3, roughness: 1 });
 cbox(24, .1, 28, 0, -.05, 0, cMat(0x0c0f1c, .35));
-cbox(24, 10, .2, 0, 5, -14.1, clubWall); cbox(24, 10, .2, 0, 5, 14.1, clubWall); cbox(.2, 10, 28, -12.1, 5, 0, clubWall); cbox(.2, 10, 28, 12.1, 5, 0, clubWall);
-cbox(24.4, .2, 28.4, 0, 10.1, 0, cMat(0x07080f, 1));
+cbox(24, 16, .2, 0, 8, -14.1, clubWall); cbox(24, 16, .2, 0, 8, 14.1, clubWall); cbox(.2, 16, 28, -12.1, 8, 0, clubWall); cbox(.2, 16, 28, 12.1, 8, 0, clubWall);
+cbox(24.4, .2, 28.4, 0, 16.1, 0, cMat(0x07080f, 1));
 cbox(.05, .12, 28, -11.95, 6, 0, bMat(0xff3df0)); cbox(.05, .12, 28, 11.95, 6, 0, bMat(0x33c8ff));
 cbox(14, 1, 5, 0, .5, -11.5, cMat(0x151827, .5)); cbox(14.05, .08, .08, 0, 1.02, -9, bMat(0xff3df0));
 cbox(3.2, 1.1, 1.1, 0, 1.55, -10.9, cMat(0x1b1f33)); cbox(3.0, .15, .05, 0, 1.25, -10.33, bMat(0x00ff88));
@@ -1042,10 +1042,10 @@ const tiles = []; for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) { cons
 const beams = [0xff3df0, 0x33c8ff, 0x00ff88, 0xffb02e, 0xff3df0, 0x33c8ff].map((c, i) => {
   const g = new THREE.ConeGeometry(1.2, 10, 16, 1, true); g.translate(0, -5, 0);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .11, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-  m.position.set(CL.x - 10 + i * 4, 9.8, CL.z - 2 - (i % 2) * 5); scene.add(m); return m; });
+  m.position.set(CL.x - 10 + i * 4, 15.6, CL.z - 2 - (i % 2) * 5); scene.add(m); return m; });
 // ─ Pantalla LED (visuales propios; encima se pega tu video de YouTube) ─
 const vjC = document.createElement('canvas'); vjC.width = 256; vjC.height = 144; const vjX = vjC.getContext('2d'), vjT = new THREE.CanvasTexture(vjC);
-const vjM = new THREE.Mesh(new THREE.PlaneGeometry(11, 6.1875), new THREE.MeshBasicMaterial({ map: vjT, toneMapped: false })); vjM.position.set(CL.x, 6.5, CL.z - 13.95); scene.add(vjM);
+const vjM = new THREE.Mesh(new THREE.PlaneGeometry(22, 12.375), new THREE.MeshBasicMaterial({ map: vjT, toneMapped: false })); vjM.position.set(CL.x, 9.59375, CL.z - 13.95); scene.add(vjM);
 function vjDraw(t, pulse) {
   const w = 256, h = 144, x = vjX, g = x.createLinearGradient(0, 0, w, h);
   g.addColorStop(0, 'hsl(' + (t * 30 % 360) + ',80%,25%)'); g.addColorStop(1, 'hsl(' + ((t * 30 + 120) % 360) + ',80%,15%)'); x.fillStyle = g; x.fillRect(0, 0, w, h);
@@ -1071,7 +1071,7 @@ dj.position.set(CL.x, 1, CL.z - 11.9); scene.add(dj);
 { const s = nameSprite('DJ MATT ID'); s.scale.set(2.4, .6, 1); s.position.y = 2.6; dj.add(s); }
 
 // ─ Tu show de YouTube, pegado a la pantalla 3D (el vídeo se deforma en perspectiva igual que la pantalla) ─
-let tvF = null, tvOn = false, tvSnd = false, tvVolT = 0; const tvC = [[-5.5, 9.59375], [5.5, 9.59375], [5.5, 3.40625], [-5.5, 3.40625]], tmpV = new THREE.Vector3();
+let tvF = null, tvOn = false, tvSnd = false, tvVolT = 0; const tvC = [[-11, 15.78125], [11, 15.78125], [11, 3.40625], [-11, 3.40625]], tmpV = new THREE.Vector3();
 function ytCmd(f, args) { try { tvF.contentWindow.postMessage(JSON.stringify({ event: 'command', func: f, args: args || [] }), '*'); } catch (e) {} }
 function clubTV(on) {
   tvOn = on;
