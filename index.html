@@ -1024,7 +1024,7 @@ function resetArena() {
 resetArena();
 
 // ─ CLUB DJ MATT ID ─
-const BEAT = 60 / 124, CLUB_VID = '0hS48dlOd9I', CLUB_START = 3600;
+const BEAT = 60 / 124, CLUB_VID = 'pxGvBsBQD-o', CLUB_START = 3600;
 const cMat = (c, r) => new THREE.MeshStandardMaterial({ color: c, roughness: r === undefined ? .85 : r });
 const bMat = c => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
 function cbox(w, h, d, x, y, z, mat) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(CL.x + x, y, CL.z + z); m.receiveShadow = true; scene.add(m); return m; }
