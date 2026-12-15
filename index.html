@@ -1276,7 +1276,7 @@ const desk = { on: false, yaw: 0, pitch: 0, keys: {}, mouse: false, locked: fals
 const cvs = $('c'), deskE = new THREE.Euler(), clampN = (v, a, b) => Math.min(Math.max(v, a), b);
 const dkEl = document.createElement('div');
 dkEl.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:30;max-width:340px;background:rgba(0,0,0,.72);color:#fff;font:12px/1.6 monospace;padding:10px 14px;border-radius:10px;display:none;pointer-events:none';
-dkEl.innerHTML = '<b style="color:#00ff88">CONTROLES</b><br>WASD o flechas: moverte · Shift: correr<br>Ratón: mirar (clic para capturarlo · Esc lo suelta)<br>Clic izquierdo: agarrar · Rueda: acercar / alejar<br>Espacio: saltar · E: mantén y suelta = teletransporte<br>F: pantalla completa · H: ayuda · M: menú (cambiar de control)<br><b style="color:#9ad">MANDO</b>: stick izq. mover · stick der. mirar<br>RT o X: agarrar · RB/LB: acercar / alejar · A: saltar · Y: teletransporte · L3: correr';
+dkEl.innerHTML = '<b style="color:#00ff88">CONTROLES</b><br>WASD o flechas: moverte · Shift: correr<br>Ratón: mirar (clic para capturarlo · Esc lo suelta)<br>Clic izquierdo: agarrar · Rueda: acercar / alejar<br>Espacio: saltar<br>F: pantalla completa · H: ayuda · M: menú (cambiar de control)<br><b style="color:#9ad">MANDO</b>: stick izq. mover · stick der. mirar<br>RT o X: agarrar · RB/LB: acercar / alejar · A: saltar · L3: correr';
 document.body.appendChild(dkEl);
 
 // ─ Controles táctiles en pantalla (joystick + arrastrar para mirar + botones) ─
@@ -1436,7 +1436,9 @@ function clampToWorld(x, z) {
   if (world === 'juego') { const dx = x - AC.x, dz = z - AC.z, d = Math.hypot(dx, dz); return d > 11 ? [AC.x + dx / d * 11, AC.z + dz / d * 11] : [x, z]; }
   return [x, z];
 }
+const TP_ENABLED = false;   // teletransporte DESACTIVADO (el código sigue aquí; poner true para reactivarlo)
 function tpWanted() {
+  if (!TP_ENABLED) return false;
   if (!desk.on) return gest.L === 'PELLIZCO';                       // móvil con manos: pellizco izquierdo
   const p = padState(); return !!(desk.keys.KeyE || (p && p.buttons[3] && p.buttons[3].pressed));   // pantalla: E o botón Y
 }
