@@ -137,6 +137,9 @@ body.stereo #pip{opacity:0;pointer-events:none}
       <button class="b" id="btn-ctl">🎛 CONTROL</button>
       <button class="b vronly" id="btn-mode">🖐 MOVER: GESTO</button>
       <button class="b vronly" id="btn-swap">⇄ MANOS</button>
+      <button class="b vronly" id="btn-gm"></button>
+      <button class="b vronly" id="btn-cal">🖐 CALIBRAR MANO</button>
+      <button class="b vronly" id="btn-mc"></button>
       <button class="b vronly" id="btn-rng">📏 RANGO 5 m</button>
       <button class="b vronly" id="btn-jump">⤒ SALTO ✓</button>
       <button class="b vronly" id="btn-turn">↻ GIRO AUTO ✓</button>
@@ -159,6 +162,8 @@ body.stereo #pip{opacity:0;pointer-events:none}
       <button class="b vronly" id="btn-inv">⇅ INVERTIR</button>
       <button class="b vronly" id="btn-t-snap">↺ GIRO A SALTOS ✗</button>
       <button class="b vronly" id="btn-t-gd">🧭 DATOS GIRO ✗</button>
+      <button class="b vronly" id="btn-flt"></button>
+      <button class="b vronly" id="btn-dg"></button>
       <button class="b" id="btn-reset">↺ RESTABLECER TODO</button>
     </div></div>
   </div>
@@ -508,7 +513,7 @@ let camList = [], camIdx = 0, isEnv = true;
 function initHands() {
   if (typeof Hands === 'undefined') { $('lh').textContent = 'MEDIAPIPE NO CARGÓ'; $('dh').className = 'd warn'; return; }
   hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}` });
-  hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+  hands.setOptions({ maxNumHands: 2, modelComplexity: MODELC, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
   hands.onResults(onHands);
   hands.initialize().then(() => { handsReady = true; }).catch(() => { $('lh').textContent = 'ERROR MODELO'; $('dh').className = 'd warn'; });
 }
@@ -533,7 +538,7 @@ async function openCamera(deviceId) {
   if (activeStream) { activeStream.getTracks().forEach(t => t.stop()); activeStream = null; }
   $('dc').className = 'd'; $('lc').textContent = 'ABRIENDO CÁMARA…';
 
-  const base = { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 30 } };
+  const base = { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 60 } };
   let savedCam = null; try { savedCam = localStorage.getItem('vr_cam'); } catch (e) {}
   const tries = deviceId
     ? [{ ...base, deviceId: { exact: deviceId } }]
@@ -594,7 +599,7 @@ async function frameLoop(token) {
     busy = true; lastHandT = performance.now();
     try { await hands.send({ image: vid }); } catch (e) {}
     const ms = performance.now() - lastHandT; infMs += (ms - infMs) * .2;
-    handInt = Math.min(110, Math.max(Q === 0 ? 60 : 38, infMs * .8));   // se adapta a lo rápido que va el móvil
+    handInt = Math.min(110, Math.max(Q === 0 ? 45 : 16, infMs * .8));   // se adapta a lo rápido que va el móvil
     busy = false;
   }
   requestAnimationFrame(() => frameLoop(token));
@@ -607,10 +612,11 @@ const CONNS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,
 const gest = { L: '—', R: '—' }, cand = { L: ['', 0], R: ['', 0] }, seen = { L: 0, R: 0 };
 let swapHands = true, moveMode = 'gesto', gMove = 0;
 const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function classify(l, prev) {
+function classify(l, prev, w) {
   const sz = d3(l[0], l[9]) || 1, ext = (t, q) => d3(l[t], l[0]) > d3(l[q], l[0]) * (prev === 'PUÑO' ? 1.22 : 1.1);
   const i = ext(8, 6), m = ext(12, 10), r = ext(16, 14), k = ext(20, 18);
-  if (d3(l[4], l[8]) / sz < (prev === 'PELLIZCO' ? .5 : .34)) return 'PELLIZCO';   // 👌 (con histéresis: cuesta más soltarlo)
+  const dw = (a, b) => Math.hypot(w[a].x - w[b].x, w[a].y - w[b].y, w[a].z - w[b].z), pr = w ? dw(4, 8) / (dw(0, 9) || 1) : d3(l[4], l[8]) / sz;
+  if (pr < (prev === 'PELLIZCO' ? (w ? .46 : .5) : (w ? .3 : .34))) return 'PELLIZCO';   // 👌 (con histéresis: cuesta más soltarlo)
   if (i && m && r && k) return 'PALMA';
   if (i && m && !r && !k) return 'V';
   if (i && !m && !r && !k) return 'ÍNDICE';
@@ -622,20 +628,20 @@ function handleGestures(res) {
   (res.multiHandLandmarks || []).forEach((l, i) => {
     let lab = res.multiHandedness[i].label;
     if (swapHands) lab = lab === 'Left' ? 'Right' : 'Left';   // la cámara no está en espejo
-    const k = lab === 'Left' ? 'L' : 'R'; found[k] = l; foundW[k] = (res.multiHandWorldLandmarks && res.multiHandWorldLandmarks[i]) || l;
+    const k = lab === 'Left' ? 'L' : 'R'; if (k === 'R') dg.raw = l; found[k] = fltLm(k, l, now, false); const W = res.multiHandWorldLandmarks && res.multiHandWorldLandmarks[i]; foundW[k] = W ? fltLm(k, W, now, true) : null;
   });
   ['L', 'R'].forEach(h => { const l = found[h];
     handPos[h] = l ? [+((l[9].x - .5) * .9 * (isEnv ? 1 : -1)).toFixed(2), +((.5 - l[9].y) * .7 - .15).toFixed(2), -.55] : null; });
   ['L', 'R'].forEach(h => {
     if (found[h]) {
       seen[h] = now;
-      const g = classify(found[h], gest[h]);
+      const g = classify(found[h], gest[h], foundW[h]);
       if (g === cand[h][0]) cand[h][1]++; else cand[h] = [g, 1];
       const isG = x => x === 'PUÑO' || x === 'PELLIZCO', need = isG(g) ? 2 : isG(gest[h]) ? 4 : 3;   // agarrar rápido, soltar con intención
       if (cand[h][1] >= need) gest[h] = g;
-    } else if (now - seen[h] > 400) { gest[h] = '—'; cand[h] = ['', 0]; }   // sin mano = parar
+    } else if (now - seen[h] > 400) { gest[h] = '—'; cand[h] = ['', 0]; fltReset(h); }   // sin mano = parar
   });
-  updateHands3D(found, now);
+  updateHands3D(found, now); trackDirect(found, now);
   gMove = held ? 0 : gest.L === 'ÍNDICE' ? 1 : gest.L === 'V' ? -1 : 0;   // con un objeto en la mano, la izquierda lo acerca/aleja
   $('gi').textContent = `IZQ: ${gest.L}   ·   DER: ${gest.R}`;
 }
@@ -839,7 +845,7 @@ function updateHands3D(found, now) {
       const dd = (a, b) => Math.hypot((l[a].x - l[b].x) * asp, l[a].y - l[b].y);
       const sz = Math.max(dd(0, 9), 1.2 * dd(5, 17), dd(0, 5));          // tamaño de la palma (no cambia al cerrar el puño)
       H.sz = H.fresh ? sz : H.sz + (sz - H.sz) * .15;
-      H.d = Math.min(Math.max(.095 / (H.sz * tn), .2), 1.2);
+      H.d = Math.min(Math.max(HK / (H.sz * tn), .2), 1.2);
       const F = reachMap(H.d) / H.d, Hh = H.d * tn, sx = isEnv ? 1 : -1;
       if (SKEL) l.forEach((p, i) => {
         const t = new THREE.Vector3((p.x - .5) * Hh * asp * sx * F, (.5 - p.y) * Hh * F, -(H.d + (p.z || 0) * Hh * asp) * F);
@@ -874,7 +880,7 @@ function releaseHeld() {                                       // velocidad de l
   if (v && v.length() > .5) { v.multiplyScalar(1.5); v.clampLength(0, 15); assistThrow(o, v); u.v.copy(v); }
   held = null; hist.length = 0;
 }
-function updateGrab(dt) {
+function updateGrabRay(dt) {
   const H = hv.R, now = performance.now(), vis = !!H && H.g.visible, P = camera.position;
   const grabbing = gest.R === 'PUÑO' || gest.R === 'PELLIZCO';
   let tgt = null, tD = 0, bestS = 9;
@@ -914,6 +920,226 @@ function updateGrab(dt) {
     : vis ? (desk.on ? 'Apunta con la mira a un objeto (alcance ' : 'Apunta con la mano a un objeto (alcance ') + GRAB_RANGE + ' m)' : 'Muestra la mano derecha a la cámara';
 }
 
+
+// ═══════════════ MANOS PRECISAS (filtro, calibración, agarre directo, mano 3D, diagnóstico) ═══════════════
+const FLT = { on: true }; try { FLT.on = localStorage.getItem('vr_flt') !== '0'; } catch (e) {}
+let HK = .095, DEXT = .6; try { const k = parseFloat(localStorage.getItem('vr_hk')); if (k > .03 && k < .3) HK = k; } catch (e) {}
+let GRABMODE = 'directo'; try { if (localStorage.getItem('vr_gm') === 'rayo') GRABMODE = 'rayo'; } catch (e) {}
+let MODELC = 0; try { MODELC = localStorage.getItem('vr_mc') === '1' ? 1 : 0; } catch (e) {}
+const dg = { on: false, n: 0, t: performance.now(), hz: 0, lossE: 0, jit: 0, ema: null, raw: null, txt: 0 };
+
+// ─ Filtro One Euro: quita el temblor en reposo sin sumar demora al mover ─
+function mkOE(minC, beta, dC) {
+  let x = 0, dx = 0, t = 0, init = false;
+  return {
+    f(v, now) {
+      if (!init) { init = true; x = v; dx = 0; t = now; return v; }
+      const dt = Math.max((now - t) / 1000, .004); t = now;
+      const al = c => 1 / (1 + 1 / (2 * Math.PI * c) / dt);
+      dx += ((v - x) / dt - dx) * al(dC);
+      x += (v - x) * al(minC + beta * Math.abs(dx)); return x;
+    },
+    get dx() { return dx; }
+  };
+}
+const fls = {}, lmVel = { L: null, R: null };
+function fltReset(k) { fls[k] = null; fls[k + 'w'] = null; lmVel[k] = null; }
+function fltLm(k, l, now, world) {
+  if (!l) return null;
+  if (!FLT.on) { if (!world) lmVel[k] = null; return l; }
+  const key = world ? k + 'w' : k; let s = fls[key];
+  if (!s || s.f.length !== l.length) s = fls[key] = { f: l.map(() => world ? [mkOE(3, 1, 1), mkOE(3, 1, 1), mkOE(3, 1, 1)] : [mkOE(1.2, 5, 1), mkOE(1.2, 5, 1), mkOE(1, 2, 1)]) };
+  const out = l.map((p, i) => { const q = s.f[i]; return { x: q[0].f(p.x, now), y: q[1].f(p.y, now), z: q[2].f(p.z || 0, now) }; });
+  if (!world) lmVel[k] = s.f.map(q => ({ x: q[0].dx, y: q[1].dx }));
+  return out;
+}
+
+// ─ Diagnóstico (temblor, cuadros/seg, pérdidas) ─
+const diagEl = document.createElement('div');
+diagEl.style.cssText = 'position:fixed;left:8px;top:96px;z-index:45;background:rgba(0,0,0,.72);color:#9fffd0;font:11px/1.45 monospace;padding:6px 9px;border-radius:8px;display:none;pointer-events:none;white-space:pre';
+document.body.appendChild(diagEl);
+function diagTrack(found, now) {
+  dg.n++; dg.lossE += ((found.R ? 0 : 1) - dg.lossE) * .03;
+  if (now - dg.t > 1000) { dg.hz = dg.n * 1000 / (now - dg.t); dg.n = 0; dg.t = now; }
+  const l = dg.raw; dg.raw = null;
+  if (l) { const p = { x: l[8].x, y: l[8].y };
+    if (!dg.ema) dg.ema = p; else { const sp = Math.hypot(p.x - dg.ema.x, p.y - dg.ema.y);
+      if (sp < .03) dg.jit += (Math.hypot(p.x - dg.ema.x, p.y - dg.ema.y) - dg.jit) * .08;
+      dg.ema.x += (p.x - dg.ema.x) * .15; dg.ema.y += (p.y - dg.ema.y) * .15; } } else dg.ema = null;
+}
+function diagTick(now) {
+  if (!dg.on) { diagEl.style.display = 'none'; return; }
+  if (now - dg.txt < 250) return; dg.txt = now; diagEl.style.display = 'block';
+  const H = hv.R, asp = (vid.videoWidth || 640) / (vid.videoHeight || 480), tn = Math.tan(CAM_VFOV / 2 * DEG) * 2;
+  const mm = H && H.d ? dg.jit * asp * H.d * tn * 1000 : 0;
+  diagEl.textContent = `SEGUIMIENTO ${dg.hz.toFixed(0)} Hz · análisis ${infMs.toFixed(0)} ms\nRETRASO ≈ ${(infMs + 40).toFixed(0)} ms (con predicción)\nMANO DER: ${H && H.g.visible ? 'a ' + (H.d * 100).toFixed(0) + ' cm · tamaño ' + H.sz.toFixed(3) : 'no se ve'}\nTEMBLOR ≈ ${mm.toFixed(1)} mm · PÉRDIDAS ${(dg.lossE * 100).toFixed(0)} %\nMODELO ${MODELC ? 'PRECISO' : 'RÁPIDO'} · FILTRO ${FLT.on ? 'SÍ' : 'NO'} · ${HK === .095 ? 'sin calibrar' : 'calibrado'}\nGESTO DER: ${gest.R} · IZQ: ${gest.L}`;
+}
+
+// ─ Aviso de borde: la mano está por salir del campo de la cámara ─
+const edgeEl = {};
+['l', 'r', 't', 'b'].forEach(k => {
+  const d = document.createElement('div'), g = { l: 'to right', r: 'to left', t: 'to bottom', b: 'to top' }[k];
+  d.style.cssText = 'position:fixed;z-index:19;pointer-events:none;opacity:0;transition:opacity .12s;background:linear-gradient(' + g + ',rgba(255,70,70,.75),rgba(255,70,70,0));' +
+    (k === 'l' || k === 'r' ? 'top:0;bottom:0;width:11%;' + (k === 'l' ? 'left:0' : 'right:0') : 'left:0;right:0;height:16%;' + (k === 't' ? 'top:0' : 'bottom:0'));
+  document.body.appendChild(d); edgeEl[k] = d;
+});
+function edgeUpdate(l) {
+  const on = l && !desk.on && GRABMODE === 'directo', m = { l: 1, r: 1, t: 1, b: 1 };
+  if (on) l.forEach(p => { m.l = Math.min(m.l, p.x); m.r = Math.min(m.r, 1 - p.x); m.t = Math.min(m.t, p.y); m.b = Math.min(m.b, 1 - p.y); });
+  const flip = !isEnv, o = k => on ? clampN((.07 - m[k]) / .07, 0, 1) : 0;
+  edgeEl.l.style.opacity = o(flip ? 'r' : 'l'); edgeEl.r.style.opacity = o(flip ? 'l' : 'r');
+  edgeEl.t.style.opacity = o('t'); edgeEl.b.style.opacity = o('b');
+}
+
+function trackDirect(found, now) {
+  ['L', 'R'].forEach(h => { const H = hv[h], l = found[h]; if (!H) return;
+    if (l) { H.lm = l; H.lmT = now; H.lv = lmVel[h]; } else if (now - H.seen > 300) H.lm = null; });
+  diagTrack(found, now); edgeUpdate(found.R);
+}
+
+// ─ Sonido / vibración al tocar ─
+let _ac = null, _pT = 0;
+function ping(f, g) {
+  try { const n = performance.now(); if (n - _pT < 120) return; _pT = n;
+    _ac = _ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = _ac.createOscillator(), a = _ac.createGain(); o.frequency.value = f; a.gain.setValueAtTime(g, _ac.currentTime);
+    a.gain.exponentialRampToValueAtTime(.0001, _ac.currentTime + .09); o.connect(a); a.connect(_ac.destination); o.start(); o.stop(_ac.currentTime + .1); } catch (e) {}
+}
+const hoverFx = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} ping(720, .03); };
+
+// ─ Mano 3D: huesos y articulaciones instanciados (4 dibujos en total) ─
+const _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _p = new THREE.Vector3(), YAX = new THREE.Vector3(0, 1, 0);
+const shTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(0,0,0,.7)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+function ensureDirect(H) {
+  if (H.bones) return;
+  H.mat = new THREE.MeshBasicMaterial({ color: H === hv.R ? 0x00ff88 : 0x00ccff, transparent: true, opacity: .9, depthWrite: false, fog: false });
+  H.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(.006, .005, 1, 6), H.mat, CONNS.length);
+  H.joints = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), H.mat, 21);
+  [H.bones, H.joints].forEach(m => { m.frustumCulled = false; m.renderOrder = 500; H.g.add(m); });
+  H.J = Array.from({ length: 21 }, () => new THREE.Vector3());
+  H.gpL = new THREE.Vector3(); H.gpW = new THREE.Vector3(); H.offL = new THREE.Vector3();
+  H.gpm = new THREE.Mesh(new THREE.SphereGeometry(.016, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .9, depthTest: false, fog: false }));
+  H.gpm.renderOrder = 1001; H.g.add(H.gpm);
+  H.sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, fog: false }));
+  H.sh.rotation.x = -Math.PI / 2; H.sh.renderOrder = 2; H.sh.visible = false; scene.add(H.sh);
+}
+// alcance "Go-Go": cerca es 1:1, estirando el brazo la mano virtual llega mucho más lejos
+function reachGG(d) {
+  const D1 = .35, RT = clampN(GRAB_RANGE * .45, 1.2, 2.2); d = clampN(d, .2, DEXT + .1);
+  return d <= D1 ? Math.max(d, .3) : D1 + (d - D1) * (RT - D1) / Math.max(DEXT - D1, .1);
+}
+function lmAt(H, i, lead) { const p = H.lm[i], v = H.lv && H.lv[i]; return v ? { x: p.x + clampN(v.x * lead, -.08, .08), y: p.y + clampN(v.y * lead, -.08, .08), z: p.z } : p; }
+function renderHand(H, now) {
+  const asp = (vid.videoWidth || 640) / (vid.videoHeight || 480), tn = Math.tan(CAM_VFOV / 2 * DEG) * 2, sx = isEnv ? 1 : -1;
+  const d = H.d, w = reachGG(d), F = w / d, Hh = d * tn, sc = Math.min(1.6, Math.max(1, Math.sqrt(w / d)));
+  const lead = FLT.on ? clampN((now - H.lmT) / 1000 + .045 + infMs / 2000, 0, .14) : 0;
+  const c = lmAt(H, 9, lead), pcx = (c.x - .5) * Hh * asp * sx * F, pcy = (.5 - c.y) * Hh * F, pcz = -w;
+  for (let i = 0; i < 21; i++) { const p = lmAt(H, i, lead); H.J[i].set(pcx + (p.x - c.x) * Hh * asp * sx * sc, pcy + (c.y - p.y) * Hh * sc, pcz - (p.z - c.z) * Hh * asp * sc); }
+  const J = H.J, fistG = (H === hv.R ? gest.R : gest.L) === 'PUÑO';
+  if (fistG) H.gpL.copy(J[0]).add(J[5]).add(J[9]).add(J[13]).add(J[17]).multiplyScalar(.2); else H.gpL.copy(J[4]).add(J[8]).multiplyScalar(.5);
+  CONNS.forEach(([a, b], k) => {
+    _a.copy(J[a]); _b.copy(J[b]); _p.copy(_b).sub(_a); const len = _p.length() || .001; _q.setFromUnitVectors(YAX, _p.divideScalar(len));
+    _s.set(sc, len, sc); _m.compose(_a.add(_b).multiplyScalar(.5), _q, _s); H.bones.setMatrixAt(k, _m); });
+  for (let i = 0; i < 21; i++) { const r = ([4, 8, 12, 16, 20].includes(i) ? .013 : .0095) * sc; _s.set(r, r, r); _q.identity(); _m.compose(J[i], _q, _s); H.joints.setMatrixAt(i, _m); }
+  H.bones.instanceMatrix.needsUpdate = true; H.joints.instanceMatrix.needsUpdate = true;
+  H.gpW.copy(H.gpL); camera.localToWorld(H.gpW);
+  const h = Math.max(H.gpW.y, 0); H.sh.position.set(H.gpW.x, .04, H.gpW.z); H.sh.scale.setScalar(.14 + h * .1); H.sh.material.opacity = clampN(1 - h * .3, .15, 1);
+}
+const objRad = o => { const u = o.userData; if (u.rad === undefined) { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); u.rad = g.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z); } return u.rad; };
+
+// ─ Calibración de profundidad: brazo estirado = distancia conocida ─
+const calEl = document.createElement('div');
+calEl.style.cssText = 'position:fixed;left:50%;top:38%;transform:translateX(-50%);z-index:60;background:rgba(0,0,0,.8);color:#fff;font:bold 17px sans-serif;padding:16px 22px;border-radius:12px;text-align:center;display:none;max-width:84vw;pointer-events:none';
+document.body.appendChild(calEl);
+let calS = null;
+function startCal() {
+  if (desk.on) { toast('Pasá a MANOS + CÁMARA para calibrar'); return; }
+  $('btns').classList.remove('open'); calS = { t0: performance.now(), a: [] }; calEl.style.display = 'block';
+}
+function calTick(now) {
+  if (!calS) return; const H = hv.R, el = (now - calS.t0) / 1000;
+  if (el < 3) { calEl.innerHTML = '🖐 Estirá el brazo derecho del todo,<br>mano abierta mirando a la cámara<br><span style="color:#0f8">empezamos en ' + Math.ceil(3 - el) + '…</span>'; return; }
+  if (H && H.g.visible && H.lm && !H.fresh) calS.a.push(H.sz);
+  calEl.innerHTML = '🖐 Quedate quieto…<br><span style="color:#0f8">' + calS.a.length + ' muestras</span>';
+  if (el >= 6) {
+    calEl.style.display = 'none'; const a = calS.a.slice().sort((x, y) => x - y); calS = null;
+    if (a.length < 15) { toast('No te vi la mano. Probá de nuevo con más luz'); return; }
+    const tn = Math.tan(CAM_VFOV / 2 * DEG) * 2; HK = clampN(DEXT * a[a.length >> 1] * tn, .04, .25);
+    try { localStorage.setItem('vr_hk', HK.toFixed(4)); } catch (e) {}
+    toast('✓ Mano calibrada'); try { navigator.vibrate && navigator.vibrate([30, 40, 30]); } catch (e) {}
+  }
+}
+
+// ─ Agarre directo ─
+let heldVia = '', stickVia = '';
+function updateGrabDirect(dt) {
+  const H = hv.R, now = performance.now(); camera.updateMatrixWorld();
+  ['L', 'R'].forEach(h => { const X = hv[h]; if (!X) return; ensureDirect(X);
+    X.cur.visible = X.pv.visible = false; const on = !!X.lm && X.g.visible;
+    X.bones.visible = X.joints.visible = X.gpm.visible = on; X.sh.visible = on; if (on) renderHand(X, now); });
+  const vis = !!H && H.g.visible && !!H.lm, P = camera.position;
+  const pin = gest.R === 'PELLIZCO', fst = gest.R === 'PUÑO', grabbing = pin || fst;
+  let tgt = null, via = '', bestS = 9;
+  if (stickT && !grabbables.includes(stickT)) stickT = null;
+  if (vis && !held) {
+    let bd = 9; const thr = fst ? .34 : .24;
+    grabbables.forEach(o => { if (hdist(o) > GRAB_RANGE + 1) return; const dd = o.position.distanceTo(H.gpW) - objRad(o) * .8; if (dd < thr && dd < bd) { bd = dd; tgt = o; via = 'touch'; } });
+    if (!tgt) grabbables.forEach(o => {
+      if (hdist(o) > GRAB_RANGE + .5) return;
+      tmp.copy(o.position).sub(P); const dist = tmp.length(), a = Math.acos(Math.min(1, tmp.dot(H.rayW) / dist)), lim = .2 + Math.atan(.6 / dist);
+      if (a < lim && a / lim < bestS) { bestS = a / lim; tgt = o; via = 'ray'; } });
+  }
+  if (tgt) { if (tgt !== stickT) hoverFx(); stickT = tgt; stickVia = via; stickAt = now; } else if (now - stickAt > 350) stickT = null;
+  if (!held && vis && grabbing) {
+    const c = tgt || stickT;
+    if (c) { held = c; heldVia = tgt ? via : stickVia; H.offL.copy(c.position); camera.worldToLocal(H.offL); H.offL.sub(H.gpL);
+      c.userData.v.set(0, 0, 0); hist.length = 0; stickT = null; try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} ping(420, .05); }
+  } else if (held && (!grabbing || !vis || now - H.seen > 600)) releaseHeld();
+  if (held && vis) {
+    const dg2 = gest.L === 'ÍNDICE' ? 1 : gest.L === 'V' ? -1 : 0; H.offL.z -= dg2 * 1.8 * dt;      // izquierda: índice = alejar, V = acercar
+    if (heldVia === 'ray') H.offL.multiplyScalar(Math.exp(-dt / .2));                                // objeto lejano: vuela hasta tu mano
+  }
+  grabbables.forEach(o => {
+    const u = o.userData;
+    if (o === held) {
+      if (vis) { tmp.copy(H.gpL).add(H.offL); camera.localToWorld(tmp); tmp.y = Math.max(tmp.y, u.rest);
+        o.position.lerp(tmp, 1 - Math.exp(-dt * 22)); hist.push({ t: now, p: o.position.clone() }); if (hist.length > 40) hist.shift(); }
+    } else {
+      u.v.y -= 9.8 * dt; o.position.addScaledVector(u.v, dt);
+      if (o.position.y < u.rest) { o.position.y = u.rest; u.v.y = u.v.y < -1 ? u.v.y * -.35 : 0; const f = Math.max(0, 1 - 3 * dt); u.v.x *= f; u.v.z *= f; }
+    }
+    o.material.emissive.setHex(o === held ? 0x553300 : o === tgt ? 0x444400 : hdist(o) <= GRAB_RANGE ? 0x151515 : 0);
+  });
+  ring.position.x = playerPos.x; ring.position.z = playerPos.z;
+  if (H && vis) { H.gpm.position.copy(H.gpL); H.gpm.material.color.setHex(held ? 0xffcc00 : tgt ? 0x00ff88 : grabbing ? 0xffffff : 0x88ccff); H.gpm.scale.setScalar(held ? 1.4 : tgt ? 1.9 : 1);
+    H.mat.color.setHex(held ? 0xffcc00 : tgt ? 0x66ffaa : 0x00ff88); }
+  if (hudTick % 4 === 0) $('go').textContent = held ? '🤏 AGARRADO: ' + held.userData.name + ' · mano izq.: índice = alejar, V = acercar · abrí la mano = soltar/lanzar'
+    : tgt ? '🎯 ' + tgt.userData.name + (via === 'touch' ? ' · pellizcá 🤏 o cerrá el puño' : ' · pellizcá y te lo trae')
+    : vis ? 'Tocá un objeto con tu mano · estirá el brazo para llegar más lejos' : 'Mostrá la mano derecha a la cámara';
+}
+function updateGrab(dt) {
+  const now = performance.now(); calTick(now); diagTick(now);
+  if (desk.on || GRABMODE === 'rayo') {
+    ['L', 'R'].forEach(h => { const X = hv[h]; if (X && X.bones) { X.bones.visible = X.joints.visible = X.gpm.visible = X.sh.visible = false; X.cur.visible = X.pv.visible = true; } });
+    return updateGrabRay(dt);
+  }
+  updateGrabDirect(dt);
+}
+
+// ─ Botones del menú ─
+const setT = (id, t) => { $(id).textContent = t; };
+const lblGM = () => setT('btn-gm', '🤏 AGARRE: ' + (GRABMODE === 'directo' ? 'DIRECTO' : 'RAYO'));
+const lblMC = () => setT('btn-mc', '🎯 SEGUIMIENTO: ' + (MODELC ? 'PRECISO' : 'RÁPIDO'));
+const lblFL = () => setT('btn-flt', '〰 FILTRO DE MANO ' + (FLT.on ? '✓' : '✗'));
+const lblDG = () => setT('btn-dg', '📈 DIAGNÓSTICO MANO ' + (dg.on ? '✓' : '✗'));
+lblGM(); lblMC(); lblFL(); lblDG();
+const svl = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+$('btn-gm').addEventListener('click', () => { GRABMODE = GRABMODE === 'directo' ? 'rayo' : 'directo'; svl('vr_gm', GRABMODE); lblGM(); if (held) releaseHeld(); });
+$('btn-mc').addEventListener('click', () => { MODELC = MODELC ? 0 : 1; svl('vr_mc', MODELC); lblMC(); try { hands && hands.setOptions({ modelComplexity: MODELC }); } catch (e) {} });
+$('btn-flt').addEventListener('click', () => { FLT.on = !FLT.on; svl('vr_flt', FLT.on ? '1' : '0'); fltReset('L'); fltReset('R'); lblFL(); });
+$('btn-dg').addEventListener('click', () => { dg.on = !dg.on; lblDG(); });
+$('btn-cal').addEventListener('click', startCal);
 
 // ═══════════════ MUNDOS, PORTALES, CASA Y MINIJUEGO ═══════════════
 const HC = new THREE.Vector3(1000, 0, 0), AC = new THREE.Vector3(0, 0, 1000), AR = 12, CL = new THREE.Vector3(-1000, 0, 0);   // cada mundo vive lejos de la plaza
@@ -1418,7 +1644,7 @@ document.querySelectorAll('.sg').forEach(g => { const k = g.dataset.k; g.classLi
 let rstT = 0;
 $('btn-reset').addEventListener('click', () => {
   if (!rstT) { $('btn-reset').textContent = '¿SEGURO? TOCÁ OTRA VEZ'; rstT = setTimeout(() => { rstT = 0; $('btn-reset').textContent = '↺ RESTABLECER TODO'; }, 3500); return; }
-  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
+  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_hk', 'vr_mc', 'vr_flt'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
 });
 
 
