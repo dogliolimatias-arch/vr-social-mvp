@@ -138,6 +138,7 @@ body.stereo #pip{opacity:0;pointer-events:none}
       <button class="b vronly" id="btn-mode">🖐 MOVER: GESTO</button>
       <button class="b vronly" id="btn-swap">⇄ MANOS</button>
       <button class="b vronly" id="btn-gm"></button>
+      <button class="b vronly" id="btn-tr"></button>
       <button class="b vronly" id="btn-cal">🖐 CALIBRAR MANO</button>
       <button class="b vronly" id="btn-mc"></button>
       <button class="b vronly" id="btn-rng">📏 RANGO 5 m</button>
@@ -846,6 +847,7 @@ function updateHands3D(found, now) {
       const sz = Math.max(dd(0, 9), 1.2 * dd(5, 17), dd(0, 5));          // tamaño de la palma (no cambia al cerrar el puño)
       H.sz = H.fresh ? sz : H.sz + (sz - H.sz) * .15;
       H.d = Math.min(Math.max(HK / (H.sz * tn), .2), 1.2);
+      const dR = clampN(HK / (sz * tn), .2, 1.2); H.dF = H.fresh || !H.dF ? dR : H.dF + (dR - H.dF) * .4;
       const F = reachMap(H.d) / H.d, Hh = H.d * tn, sx = isEnv ? 1 : -1;
       if (SKEL) l.forEach((p, i) => {
         const t = new THREE.Vector3((p.x - .5) * Hh * asp * sx * F, (.5 - p.y) * Hh * F, -(H.d + (p.z || 0) * Hh * asp) * F);
@@ -877,6 +879,11 @@ function releaseHeld() {                                       // velocidad de l
   const o = held, u = o.userData, now = performance.now(); let v = null;
   const a = hist.find(q => now - q.t < 380), b = [...hist].reverse().find(q => now - q.t > 90);
   if (a && b && b.t > a.t) v = b.p.clone().sub(a.p).divideScalar((b.t - a.t) / 1000);
+  if (v && b.d) {                                              // agarre directo: el envión hacia adelante sale de la profundidad real de la mano
+    v.multiplyScalar(clampN(1.3 / (hv.R.wL || 1), .67, 1));
+    let vf = 0; for (let i = 0; i < hist.length; i++) { if (now - hist[i].t > 600) continue; for (let j = i + 1; j < hist.length; j++) { const e = hist[j].t - hist[i].t; if (e > 260) break; if (e >= 110) vf = Math.max(vf, (hist[j].d - hist[i].d) / (e / 1000)); } }   // el mejor tramo del último envión
+    if (vf > .3) { const f = hv.R.rayW, c = v.dot(f), w = Math.min(vf * 7, 9); if (c < w) v.addScaledVector(f, w - c); }
+  }
   if (v && v.length() > .5) { v.multiplyScalar(1.5); v.clampLength(0, 15); assistThrow(o, v); u.v.copy(v); }
   held = null; hist.length = 0;
 }
@@ -1018,23 +1025,29 @@ function ensureDirect(H) {
   H.joints = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), H.mat, 21);
   [H.bones, H.joints].forEach(m => { m.frustumCulled = false; m.renderOrder = 500; H.g.add(m); });
   H.J = Array.from({ length: 21 }, () => new THREE.Vector3());
-  H.gpL = new THREE.Vector3(); H.gpW = new THREE.Vector3(); H.offL = new THREE.Vector3();
+  H.gpL = new THREE.Vector3(); H.gpW = new THREE.Vector3(); H.off = new THREE.Vector3(); H.tL = new THREE.Vector3(); H.vo = new THREE.Vector3(); H.w = 0;
   H.gpm = new THREE.Mesh(new THREE.SphereGeometry(.016, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .9, depthTest: false, fog: false }));
   H.gpm.renderOrder = 1001; H.g.add(H.gpm);
   H.sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, fog: false }));
   H.sh.rotation.x = -Math.PI / 2; H.sh.renderOrder = 2; H.sh.visible = false; scene.add(H.sh);
 }
-// alcance "Go-Go": cerca es 1:1, estirando el brazo la mano virtual llega mucho más lejos
+// alcance "Go-Go" suave: cerca es 1:1, estirando el brazo la mano virtual llega un poco más lejos
 function reachGG(d) {
-  const D1 = .35, RT = clampN(GRAB_RANGE * .45, 1.2, 2.2); d = clampN(d, .2, DEXT + .1);
-  return d <= D1 ? Math.max(d, .3) : D1 + (d - D1) * (RT - D1) / Math.max(DEXT - D1, .1);
+  const D1 = .3, RT = clampN(GRAB_RANGE * .32, 1, 1.6); d = clampN(d, .2, DEXT + .1);
+  return d <= D1 ? D1 : D1 + (d - D1) * (RT - D1) / Math.max(DEXT - D1, .1);
 }
 function lmAt(H, i, lead) { const p = H.lm[i], v = H.lv && H.lv[i]; return v ? { x: p.x + clampN(v.x * lead, -.08, .08), y: p.y + clampN(v.y * lead, -.08, .08), z: p.z } : p; }
+const leadOf = (H, now) => FLT.on ? clampN((now - H.lmT) / 1000 + .045 + infMs / 2000, 0, .14) : 0;
+// punto de anclaje: los nudillos (no se mueven al abrir o cerrar los dedos), proyectados a la profundidad w
+function anchorAt(H, w, now, out) {
+  const asp = (vid.videoWidth || 640) / (vid.videoHeight || 480), tn = Math.tan(CAM_VFOV / 2 * DEG) * 2, sx = isEnv ? 1 : -1, ld = leadOf(H, now), a = lmAt(H, 5, ld), b = lmAt(H, 9, ld);
+  return out.set(((a.x + b.x) / 2 - .5) * tn * asp * sx * w, (.5 - (a.y + b.y) / 2) * tn * w, -w);
+}
 function renderHand(H, now) {
   const asp = (vid.videoWidth || 640) / (vid.videoHeight || 480), tn = Math.tan(CAM_VFOV / 2 * DEG) * 2, sx = isEnv ? 1 : -1;
-  const d = H.d, w = reachGG(d), F = w / d, Hh = d * tn, sc = Math.min(1.6, Math.max(1, Math.sqrt(w / d)));
-  const lead = FLT.on ? clampN((now - H.lmT) / 1000 + .045 + infMs / 2000, 0, .14) : 0;
-  const c = lmAt(H, 9, lead), pcx = (c.x - .5) * Hh * asp * sx * F, pcy = (.5 - c.y) * Hh * F, pcz = -w;
+  const d = H.d, w = H.w, F = w / d, Hh = d * tn, sc = Math.min(1.6 + clampN((w - 2) * .3, 0, .9), Math.max(1, Math.sqrt(w / d)));
+  const lead = leadOf(H, now);
+  const c = lmAt(H, 9, lead), pcx = (c.x - .5) * Hh * asp * sx * F + H.vo.x, pcy = (.5 - c.y) * Hh * F + H.vo.y, pcz = -w;
   for (let i = 0; i < 21; i++) { const p = lmAt(H, i, lead); H.J[i].set(pcx + (p.x - c.x) * Hh * asp * sx * sc, pcy + (c.y - p.y) * Hh * sc, pcz - (p.z - c.z) * Hh * asp * sc); }
   const J = H.J, fistG = (H === hv.R ? gest.R : gest.L) === 'PUÑO';
   if (fistG) H.gpL.copy(J[0]).add(J[5]).add(J[9]).add(J[13]).add(J[17]).multiplyScalar(.2); else H.gpL.copy(J[4]).add(J[8]).multiplyScalar(.5);
@@ -1072,39 +1085,56 @@ function calTick(now) {
 }
 
 // ─ Agarre directo ─
-let heldVia = '', stickVia = '';
+let heldVia = '', stickVia = '', TRAE = false, backT = 0, wasVis = false; try { TRAE = localStorage.getItem('vr_tr') === '1'; } catch (e) {}
+// Al agarrar, el objeto NO se mueve: la mano virtual se estira hasta él y desde ahí lo lleva.
+function grabStart(H, c, via, now) {
+  held = c; heldVia = via; H.tL.copy(c.position); camera.worldToLocal(H.tL);
+  H.w0 = H.wB = H.wL = clampN(-H.tL.z - objRad(c) * .8, .4, GRAB_RANGE + 2);
+  H.off.copy(H.tL).sub(anchorAt(H, H.w0, now, _p)); H.d0 = H.dF || H.d; H.lx = 0; H.gT = now;
+  c.userData.v.set(0, 0, 0); hist.length = 0; stickT = null; try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} ping(420, .05);
+}
+function holdStep(H, dt, now) {
+  const d = H.dF || H.d; if (now - H.gT < 250) H.d0 += (d - H.d0) * Math.min(1, dt * 10);          // al cerrar la mano el tamaño cambia un poco: se recalibra
+  const x = Math.log(d / H.d0), xz = Math.sign(x) * Math.max(0, Math.abs(x) - .05);                 // zona muerta: el temblor no mueve el objeto
+  H.lx += (xz - H.lx) * (1 - Math.exp(-dt / .1));
+  const g = gest.L === 'ÍNDICE' ? 1 : gest.L === 'V' ? -1 : 0; H.w0 = clampN(H.w0 + g * 1.8 * dt, .4, GRAB_RANGE + 2);   // izquierda: índice = alejar, V = acercar
+  if (TRAE && heldVia === 'ray') { const k = Math.exp(-dt / .25), f = reachGG(H.d); H.w0 = f + (H.w0 - f) * k; H.off.x *= k; H.off.y *= k; }
+  H.wL = clampN(H.w0 * Math.exp(1.6 * H.lx), .4, GRAB_RANGE + 2);
+  const s = H.wL / H.wB; anchorAt(H, H.wL, now, H.tL); H.tL.x += H.off.x * s; H.tL.y += H.off.y * s; H.tL.z += H.off.z;
+}
 function updateGrabDirect(dt) {
   const H = hv.R, now = performance.now(); camera.updateMatrixWorld();
   ['L', 'R'].forEach(h => { const X = hv[h]; if (!X) return; ensureDirect(X);
-    X.cur.visible = X.pv.visible = false; const on = !!X.lm && X.g.visible;
-    X.bones.visible = X.joints.visible = X.gpm.visible = on; X.sh.visible = on; if (on) renderHand(X, now); });
+    X.cur.visible = X.pv.visible = false; const on = !!X.lm && X.g.visible, hold = X === H && held;
+    X.bones.visible = X.joints.visible = X.gpm.visible = on; X.sh.visible = on; if (!on) { if (!hold) X.w = 0; return; }
+    if (hold) holdStep(X, dt, now);
+    const wt = hold ? X.wL : reachGG(X.d); X.w = X.w ? X.w + (wt - X.w) * (1 - Math.exp(-dt * 14)) : wt;
+    renderHand(X, now);
+    _p.set(0, 0, 0);                                                                                 // la mano dibujada se acomoda sobre el objeto
+    if (hold) { _p.copy(X.tL).sub(X.gpL).add(X.vo); _p.z = 0; const l = _p.length(), r = objRad(held) * .6; if (l > r) _p.multiplyScalar(1 - r / l); else _p.set(0, 0, 0); }
+    X.vo.lerp(_p, 1 - Math.exp(-dt * 14)); });
   const vis = !!H && H.g.visible && !!H.lm, P = camera.position;
+  if (vis && !wasVis) backT = now; wasVis = vis;
   const pin = gest.R === 'PELLIZCO', fst = gest.R === 'PUÑO', grabbing = pin || fst;
   let tgt = null, via = '', bestS = 9;
   if (stickT && !grabbables.includes(stickT)) stickT = null;
   if (vis && !held) {
-    let bd = 9; const thr = fst ? .34 : .24;
-    grabbables.forEach(o => { if (hdist(o) > GRAB_RANGE + 1) return; const dd = o.position.distanceTo(H.gpW) - objRad(o) * .8; if (dd < thr && dd < bd) { bd = dd; tgt = o; via = 'touch'; } });
-    if (!tgt) grabbables.forEach(o => {
-      if (hdist(o) > GRAB_RANGE + .5) return;
-      tmp.copy(o.position).sub(P); const dist = tmp.length(), a = Math.acos(Math.min(1, tmp.dot(H.rayW) / dist)), lim = .2 + Math.atan(.6 / dist);
-      if (a < lim && a / lim < bestS) { bestS = a / lim; tgt = o; via = 'ray'; } });
+    const thr = fst ? .45 : .4;
+    grabbables.forEach(o => { const hd = hdist(o); if (hd > GRAB_RANGE + 1) return;
+      const dd = Math.max(0, o.position.distanceTo(H.gpW) - objRad(o) * .8) / thr;                    // tocarlo con la mano...
+      if (dd < 1 && dd < bestS) { bestS = dd; tgt = o; via = 'touch'; }
+      if (hd > GRAB_RANGE + .5) return;
+      tmp.copy(o.position).sub(P); const dist = tmp.length(), a = Math.acos(Math.min(1, tmp.dot(H.rayW) / dist)) / (.2 + Math.atan(.6 / dist)), sc = a + .3;   // ...o taparlo con la mano desde lejos
+      if (a < 1 && sc < bestS) { bestS = sc; tgt = o; via = 'ray'; } });
   }
   if (tgt) { if (tgt !== stickT) hoverFx(); stickT = tgt; stickVia = via; stickAt = now; } else if (now - stickAt > 350) stickT = null;
-  if (!held && vis && grabbing) {
-    const c = tgt || stickT;
-    if (c) { held = c; heldVia = tgt ? via : stickVia; H.offL.copy(c.position); camera.worldToLocal(H.offL); H.offL.sub(H.gpL);
-      c.userData.v.set(0, 0, 0); hist.length = 0; stickT = null; try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} ping(420, .05); }
-  } else if (held && (!grabbing || !vis || now - H.seen > 600)) releaseHeld();
-  if (held && vis) {
-    const dg2 = gest.L === 'ÍNDICE' ? 1 : gest.L === 'V' ? -1 : 0; H.offL.z -= dg2 * 1.8 * dt;      // izquierda: índice = alejar, V = acercar
-    if (heldVia === 'ray') H.offL.multiplyScalar(Math.exp(-dt / .2));                                // objeto lejano: vuela hasta tu mano
-  }
+  if (!held) { if (vis && grabbing) { const c = tgt || stickT; if (c) { grabStart(H, c, tgt ? via : stickVia, now); } } }
+  else if (now - H.seen > 700 || (vis && !grabbing && !(gest.R === '—' && now - backT < 350))) releaseHeld();   // si la cámara pierde la mano un instante, no se cae
   grabbables.forEach(o => {
     const u = o.userData;
     if (o === held) {
-      if (vis) { tmp.copy(H.gpL).add(H.offL); camera.localToWorld(tmp); tmp.y = Math.max(tmp.y, u.rest);
-        o.position.lerp(tmp, 1 - Math.exp(-dt * 22)); hist.push({ t: now, p: o.position.clone() }); if (hist.length > 40) hist.shift(); }
+      if (vis) { tmp.copy(H.tL); camera.localToWorld(tmp); tmp.y = Math.max(tmp.y, u.rest);
+        o.position.lerp(tmp, 1 - Math.exp(-dt * 22)); hist.push({ t: now, p: o.position.clone(), d: H.dF || H.d }); if (hist.length > 40) hist.shift(); }
     } else {
       u.v.y -= 9.8 * dt; o.position.addScaledVector(u.v, dt);
       if (o.position.y < u.rest) { o.position.y = u.rest; u.v.y = u.v.y < -1 ? u.v.y * -.35 : 0; const f = Math.max(0, 1 - 3 * dt); u.v.x *= f; u.v.z *= f; }
@@ -1113,10 +1143,10 @@ function updateGrabDirect(dt) {
   });
   ring.position.x = playerPos.x; ring.position.z = playerPos.z;
   if (H && vis) { H.gpm.position.copy(H.gpL); H.gpm.material.color.setHex(held ? 0xffcc00 : tgt ? 0x00ff88 : grabbing ? 0xffffff : 0x88ccff); H.gpm.scale.setScalar(held ? 1.4 : tgt ? 1.9 : 1);
-    H.mat.color.setHex(held ? 0xffcc00 : tgt ? 0x66ffaa : 0x00ff88); }
-  if (hudTick % 4 === 0) $('go').textContent = held ? '🤏 AGARRADO: ' + held.userData.name + ' · mano izq.: índice = alejar, V = acercar · abrí la mano = soltar/lanzar'
-    : tgt ? '🎯 ' + tgt.userData.name + (via === 'touch' ? ' · pellizcá 🤏 o cerrá el puño' : ' · pellizcá y te lo trae')
-    : vis ? 'Tocá un objeto con tu mano · estirá el brazo para llegar más lejos' : 'Mostrá la mano derecha a la cámara';
+    H.mat.color.setHex(held ? 0xffffff : tgt ? 0x66ffaa : 0x00ff88); H.mat.depthTest = !held; }
+  if (hudTick % 4 === 0) $('go').textContent = held ? '🤏 AGARRADO: ' + held.userData.name + ' · acercá la mano a tu cuerpo = traerlo · abrí la mano = soltar/lanzar'
+    : tgt ? '🎯 ' + tgt.userData.name + (via === 'touch' ? ' · pellizcá 🤏 o cerrá el puño' : (TRAE ? ' · pellizcá y te lo trae' : ' · pellizcá 🤏 y movelo con la mano'))
+    : vis ? 'Poné la mano sobre un objeto y pellizcá 🤏 o cerrá el puño' : 'Mostrá la mano derecha a la cámara';
 }
 function updateGrab(dt) {
   const now = performance.now(); calTick(now); diagTick(now);
@@ -1133,13 +1163,15 @@ const lblGM = () => setT('btn-gm', '🤏 AGARRE: ' + (GRABMODE === 'directo' ? '
 const lblMC = () => setT('btn-mc', '🎯 SEGUIMIENTO: ' + (MODELC ? 'PRECISO' : 'RÁPIDO'));
 const lblFL = () => setT('btn-flt', '〰 FILTRO DE MANO ' + (FLT.on ? '✓' : '✗'));
 const lblDG = () => setT('btn-dg', '📈 DIAGNÓSTICO MANO ' + (dg.on ? '✓' : '✗'));
-lblGM(); lblMC(); lblFL(); lblDG();
+const lblTR = () => setT('btn-tr', '🧲 TRAER OBJETOS ' + (TRAE ? '✓' : '✗'));
+lblGM(); lblMC(); lblFL(); lblDG(); lblTR();
 const svl = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 $('btn-gm').addEventListener('click', () => { GRABMODE = GRABMODE === 'directo' ? 'rayo' : 'directo'; svl('vr_gm', GRABMODE); lblGM(); if (held) releaseHeld(); });
 $('btn-mc').addEventListener('click', () => { MODELC = MODELC ? 0 : 1; svl('vr_mc', MODELC); lblMC(); try { hands && hands.setOptions({ modelComplexity: MODELC }); } catch (e) {} });
 $('btn-flt').addEventListener('click', () => { FLT.on = !FLT.on; svl('vr_flt', FLT.on ? '1' : '0'); fltReset('L'); fltReset('R'); lblFL(); });
 $('btn-dg').addEventListener('click', () => { dg.on = !dg.on; lblDG(); });
 $('btn-cal').addEventListener('click', startCal);
+$('btn-tr').addEventListener('click', () => { TRAE = !TRAE; svl('vr_tr', TRAE ? '1' : '0'); lblTR(); });
 
 // ═══════════════ MUNDOS, PORTALES, CASA Y MINIJUEGO ═══════════════
 const HC = new THREE.Vector3(1000, 0, 0), AC = new THREE.Vector3(0, 0, 1000), AR = 12, CL = new THREE.Vector3(-1000, 0, 0);   // cada mundo vive lejos de la plaza
@@ -1644,7 +1676,7 @@ document.querySelectorAll('.sg').forEach(g => { const k = g.dataset.k; g.classLi
 let rstT = 0;
 $('btn-reset').addEventListener('click', () => {
   if (!rstT) { $('btn-reset').textContent = '¿SEGURO? TOCÁ OTRA VEZ'; rstT = setTimeout(() => { rstT = 0; $('btn-reset').textContent = '↺ RESTABLECER TODO'; }, 3500); return; }
-  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_hk', 'vr_mc', 'vr_flt'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
+  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_hk', 'vr_mc', 'vr_flt', 'vr_tr'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
 });
 
 
