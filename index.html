@@ -489,7 +489,6 @@ function startGyro() {
   addEventListener('deviceorientation', e => {
     if (e.alpha == null || e.beta == null) return;
     G.alpha = e.alpha; G.beta = e.beta; G.gamma = e.gamma || 0;
-    if (alphaOff === null) alphaOff = e.alpha;   // el frente inicial = hacia el árbol
     haveGyro = true;
     $('dg').className = 'd on';
     $('lg').textContent = 'GIROSCOPIO ✓';
@@ -503,6 +502,18 @@ function updateTarget() {
   target.multiply(q1);
   target.multiply(q0.setFromAxisAngle(zee, -orient));
 }
+
+// Rumbo real de la mirada en grados. Los ángulos sueltos del sensor saltan 180° al cruzar el horizonte; la dirección de la mirada no.
+// Devuelve null si mirás muy arriba o muy abajo, donde el rumbo no es fiable.
+const hQ = new THREE.Quaternion(), hF = new THREE.Vector3();
+function gazeYaw() {
+  const orient = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * DEG;
+  eul.set(G.beta * DEG, G.alpha * DEG, -G.gamma * DEG, 'YXZ');
+  hQ.setFromEuler(eul).multiply(q1).multiply(q0.setFromAxisAngle(zee, -orient));
+  hF.set(0, 0, -1).applyQuaternion(hQ);
+  return Math.abs(hF.y) > .6 ? null : Math.atan2(-hF.x, -hF.z) / DEG;
+}
+function recenter() { const y = gazeYaw(); if (y !== null) { alphaOff = y; turnAcc = 0; } else alphaOff = null; }
 
 // ═══════════════ MEDIAPIPE + CÁMARA ═══════════════
 const vid = $('vid'), hc = $('hc'), hctx = hc.getContext('2d');
@@ -756,7 +767,7 @@ $('btn-cam').addEventListener('click', () => {
   camIdx = (camIdx + 1) % camList.length;
   openCamera(camList[camIdx].deviceId);
 });
-$('btn-center').addEventListener('click', () => { alphaOff = G.alpha; turnAcc = 0; });
+$('btn-center').addEventListener('click', () => recenter());
 $('btn-turn').addEventListener('click', () => { autoTurn = !autoTurn; $('btn-turn').textContent = autoTurn ? '↻ GIRO AUTO ✓' : '↻ GIRO AUTO ✗'; });
 $('btn-mode').addEventListener('click', () => { moveMode = moveMode === 'gesto' ? 'mirada' : 'gesto'; $('btn-mode').textContent = '🖐 MOVER: ' + moveMode.toUpperCase(); });
 $('btn-swap').addEventListener('click', () => { swapHands = !swapHands; });
@@ -1464,7 +1475,7 @@ function enterWorld(id, sx, sz) {
   setTimeout(() => {
     world = id; held = null; playerPos.set(sx, 1.6, sz); camera.position.set(sx, 1.6, sz);
     if (id === 'juego') resetArena();
-    clubTV(id === 'club'); if (id === 'club') { if (desk.on) { desk.yaw = 0; desk.pitch = 0; } if (haveGyro) { alphaOff = G.alpha; turnAcc = 0; } }
+    clubTV(id === 'club'); if (id === 'club') { if (desk.on) { desk.yaw = 0; desk.pitch = 0; } if (haveGyro) recenter(); }
     applyWorldUI(); if (joinRoomFn) connectRoom(); updateCount();
     toast(id === 'plaza' ? 'PLAZA' : id === 'casa' ? 'MI CASA · mueve los muebles · ☰ MENÚ para añadir' : id === 'club' ? 'CLUB DJ MATT ID · las personas con 🤖 son simuladas' : 'MINIJUEGO · lanza las pelotas · ☰ MENÚ para reiniciar');
     fadeEl.style.opacity = 0; fading = false;
@@ -1731,8 +1742,10 @@ function tick() {
   fpsTick(rdt);
 
   if (haveGyro) {
-    if (autoTurn) {   // mantener la mirada a un lado = el mundo sigue girando
-      const dy = ((G.alpha - alphaOff + 540) % 360) - 180, ex = Math.abs(dy) - TURN_T;
+    const gy = gazeYaw();
+    if (alphaOff === null && gy !== null) { alphaOff = gy; turnAcc = 0; }
+    if (autoTurn && gy !== null && alphaOff !== null) {   // mantener la mirada a un lado = el mundo sigue girando
+      const dy = ((gy - alphaOff + 900) % 360) - 180, ex = Math.abs(dy) - TURN_T;
       snapT -= dt;
       if (ex > 0) { if (UI.snap) { if (snapT <= 0) { turnAcc += Math.sign(dy) * 30; snapT = .45; } } else turnAcc += Math.sign(dy) * Math.min(ex / 30, 1) * TURN_RATE * dt; }
     }
