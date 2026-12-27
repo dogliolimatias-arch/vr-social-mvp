@@ -151,6 +151,7 @@ body.stereo #pip{opacity:0;pointer-events:none}
       <button class="b vronly" id="btn-t-pip">📷 VISTA CÁMARA ✓</button>
       <button class="b" id="btn-fov">🔍 FOV 95°</button>
       <button class="b" id="btn-q">✨ CALIDAD: AUTO</button>
+      <button class="b" id="btn-fx">💎 EFECTOS ✓</button>
       <button class="b" id="btn-t-vig">🌀 VIÑETA ✓</button>
       <button class="b vronly" id="btn-st">🥽 CARDBOARD</button>
     </div></div>
@@ -444,6 +445,7 @@ function fpsTick(dt) {
 let jy = 0, jv = 0, jcd = 0, prevP = 0, jumpInit = false, JUMP_ON = true; const JUMP_V = 110;   // grados/s al levantar la vista
 let stereo = false;
 function renderFrame() {
+  if (window.fxTick) window.fxTick();
   if ((shF++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
   if (!stereo) { renderer.render(scene, camera); return; }
   const w = innerWidth, h = innerHeight;
@@ -705,7 +707,7 @@ function makeAvatar(name) {
   const body = new THREE.Mesh(new THREE.CylinderGeometry(.18, .25, 1, 10), m); body.position.y = -.75; root.add(body);
   const legs = new THREE.Mesh(new THREE.CylinderGeometry(.12, .12, .42, 8), new THREE.MeshStandardMaterial({ color: 0x2a2d3a, roughness: .8 })); legs.position.y = -1.46; root.add(legs);
   const hands = [0, 1].map(() => { const h = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffd6b0 })); h.visible = false; head.add(h); return h; });
-  root.add(head, nameSprite(name)); scene.add(root);
+  root.add(head, nameSprite(name)); scene.add(root); root.userData.fxAv = m;
   return { root, head, hands, name, tp: new THREE.Vector3(), tq: new THREE.Quaternion() };
 }
 function updateCount() {
@@ -1676,7 +1678,7 @@ document.querySelectorAll('.sg').forEach(g => { const k = g.dataset.k; g.classLi
 let rstT = 0;
 $('btn-reset').addEventListener('click', () => {
   if (!rstT) { $('btn-reset').textContent = '¿SEGURO? TOCÁ OTRA VEZ'; rstT = setTimeout(() => { rstT = 0; $('btn-reset').textContent = '↺ RESTABLECER TODO'; }, 3500); return; }
-  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_hk', 'vr_mc', 'vr_flt', 'vr_tr'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
+  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_hk', 'vr_mc', 'vr_flt', 'vr_tr', 'vr_fx'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
 });
 
 
@@ -1780,6 +1782,61 @@ function tick() {
   sun.position.set(playerPos.x + 34, 38, playerPos.z + 22); sun.target.position.set(playerPos.x, 0, playerPos.z);
   renderFrame();
   requestAnimationFrame(tick);
+}
+
+// ═══════════════ EFECTOS: luz de borde, relieve, sombra de contacto y brillo de neón ═══════════════
+{
+  let fxOn = localStorage.getItem('vr_fx') !== '0', lastQ = -1, fxN = 0;
+  const rimU = { value: 0 }, rimmed = new WeakSet(), halos = [], blobs = new Map(), avBlobs = [];
+  const rim = m => {
+    if (!m || !m.isMeshStandardMaterial || rimmed.has(m)) return; rimmed.add(m);
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uRim = rimU;
+      sh.fragmentShader = 'uniform float uRim;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>',
+        'gl_FragColor.rgb += vec3(.45,.75,1.) * pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 3.) * uRim;\n#include <tonemapping_fragment>');
+    };
+    m.needsUpdate = true;
+  };
+  // sombra de contacto
+  const bc2 = document.createElement('canvas'); bc2.width = bc2.height = 64; const x2 = bc2.getContext('2d'), gr = x2.createRadialGradient(32, 32, 4, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(.6, 'rgba(0,0,0,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x2.fillStyle = gr; x2.fillRect(0, 0, 64, 64);
+  const bTx = new THREE.CanvasTexture(bc2), bG = new THREE.PlaneGeometry(1, 1); bG.rotateX(-Math.PI / 2);
+  const mkBlob = () => new THREE.Mesh(bG, new THREE.MeshBasicMaterial({ map: bTx, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  // brillo alrededor de las luces de neón (cajas y aros)
+  const neon = [];
+  scene.traverse(o => { if (o.isMesh && o.material && o.material.isMeshBasicMaterial && o.material.toneMapped === false && !o.material.map && /^(Box|Ring)/.test(o.geometry.type)) neon.push(o); });
+  neon.forEach(o => {
+    const p = o.geometry.parameters, gw = d => d < 1 ? d + .22 : d + .12;
+    const g = /^Box/.test(o.geometry.type) ? new THREE.BoxGeometry(gw(p.width), gw(p.height), gw(p.depth)) : new THREE.RingGeometry(Math.max(0, p.innerRadius - .22), p.outerRadius + .22, 64);
+    const h = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: o.material.color, transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false }));
+    o.add(h); halos.push(h);
+  });
+  // relieve
+  const relief = [[ground.material, gt, .12]];
+  scene.traverse(o => { const m = o.isMesh && o.material; if (m && m.isMeshStandardMaterial && (m.map === ft || m.map === wallpTex) && !relief.some(r => r[0] === m)) relief.push([m, m.map, m.map === ft ? .04 : .02]); });
+  const apply = () => {
+    const on = fxOn && Q > 0;
+    rimU.value = on ? .85 : 0;
+    halos.forEach(h => h.visible = on);
+    relief.forEach(([m, t, k]) => { m.bumpMap = fxOn && Q === 2 ? t : null; m.bumpScale = k; m.needsUpdate = true; });
+    $('btn-fx').textContent = '💎 EFECTOS ' + (fxOn ? '✓' : '✗');
+  };
+  window.fxTick = () => {
+    if (lastQ !== Q) { lastQ = Q; apply(); }
+    const on = fxOn && Q > 0;
+    if (fxN++ % 60 === 0) {
+      scene.children.forEach(r => { const m = r.userData.fxAv; if (m && !r.userData.fxDone) { r.userData.fxDone = true; rim(m); const b = mkBlob(); b.scale.set(.85, 1, .85); b.position.y = -1.62; r.add(b); avBlobs.push(b); } });
+      blobs.forEach((b, o) => { if (!grabbables.includes(o)) { scene.remove(b); b.material.dispose(); blobs.delete(o); } });
+    }
+    avBlobs.forEach(b => b.visible = on);
+    grabbables.forEach(o => {
+      let b = blobs.get(o);
+      if (!b) { if (!o.geometry) return; rim(o.material); o.geometry.computeBoundingSphere(); b = mkBlob(); b.userData.r = o.geometry.boundingSphere.radius; scene.add(b); blobs.set(o, b); }
+      const up = Math.max(0, o.position.y - (o.userData.rest || 0)), d = b.userData.r * o.scale.x * 2 * (1 + up * .25);
+      b.visible = on && o.visible && up < 3; b.position.set(o.position.x, .048, o.position.z); b.scale.set(d, 1, d); b.material.opacity = 1 / (1 + up * 1.2);
+    });
+  };
+  $('btn-fx').onclick = () => { fxOn = !fxOn; localStorage.setItem('vr_fx', fxOn ? '1' : '0'); apply(); };
 }
 </script>
 </body>
