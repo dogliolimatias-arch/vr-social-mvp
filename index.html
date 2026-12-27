@@ -148,6 +148,7 @@ body.stereo #pip{opacity:0;pointer-events:none}
     </div></div>
     <div class="sg" data-k="pan"><div class="sh">🖥 PANTALLA Y CÁMARA</div><div class="sb">
       <button class="b vronly" id="btn-cam">📷 CÁMARA</button>
+      <button class="b vronly" id="btn-torch">🔦 LINTERNA ✗</button>
       <button class="b vronly" id="btn-t-pip">📷 VISTA CÁMARA ✓</button>
       <button class="b" id="btn-fov">🔍 FOV 95°</button>
       <button class="b" id="btn-q">✨ CALIDAD: AUTO</button>
@@ -602,6 +603,7 @@ async function openCamera(deviceId) {
 
   $('dc').className = isEnv ? 'd on' : 'd warn';
   $('lc').textContent = (isEnv ? 'TRASERA' : 'FRONTAL') + zoomTxt + ' · ' + (label.slice(0, 20) || 'cam');
+  torchOn = false; $('btn-torch').textContent = '🔦 LINTERNA ✗';
   $('btn-cam').textContent = `📷 CÁMARA ${camList.length ? (camIdx + 1) + '/' + camList.length : ''}`;
 
   frameLoop(token);
@@ -944,7 +946,7 @@ function updateGrabRay(dt) {
 // ═══════════════ MANOS PRECISAS (filtro, calibración, agarre directo, mano 3D, diagnóstico) ═══════════════
 const FLT = { on: true }; try { FLT.on = localStorage.getItem('vr_flt') !== '0'; } catch (e) {}
 let HK = .095, DEXT = .6; try { const k = parseFloat(localStorage.getItem('vr_hk')); if (k > .03 && k < .3) HK = k; } catch (e) {}
-let GRABMODE = 'directo'; try { if (localStorage.getItem('vr_gm') === 'rayo') GRABMODE = 'rayo'; } catch (e) {}
+let GRABMODE = 'poder'; try { const g = localStorage.getItem('vr_gm2'); if (g === 'directo' || g === 'rayo') GRABMODE = g; } catch (e) {}
 let MODELC = 0; try { MODELC = localStorage.getItem('vr_mc') === '1' ? 1 : 0; } catch (e) {}
 const dg = { on: false, n: 0, t: performance.now(), hz: 0, lossE: 0, jit: 0, ema: null, raw: null, txt: 0 };
 
@@ -1004,7 +1006,7 @@ const edgeEl = {};
   document.body.appendChild(d); edgeEl[k] = d;
 });
 function edgeUpdate(l) {
-  const on = l && !desk.on && GRABMODE === 'directo', m = { l: 1, r: 1, t: 1, b: 1 };
+  const on = l && !desk.on && GRABMODE !== 'rayo', m = { l: 1, r: 1, t: 1, b: 1 };
   if (on) l.forEach(p => { m.l = Math.min(m.l, p.x); m.r = Math.min(m.r, 1 - p.x); m.t = Math.min(m.t, p.y); m.b = Math.min(m.b, 1 - p.y); });
   const flip = !isEnv, o = k => on ? clampN((.07 - m[k]) / .07, 0, 1) : 0;
   edgeEl.l.style.opacity = o(flip ? 'r' : 'l'); edgeEl.r.style.opacity = o(flip ? 'l' : 'r');
@@ -1056,9 +1058,9 @@ function anchorAt(H, w, now, out) {
   const asp = (vid.videoWidth || 640) / (vid.videoHeight || 480), tn = Math.tan(CAM_VFOV / 2 * DEG) * 2, sx = isEnv ? 1 : -1, ld = leadOf(H, now), a = lmAt(H, 5, ld), b = lmAt(H, 9, ld);
   return out.set(((a.x + b.x) / 2 - .5) * tn * asp * sx * w, (.5 - (a.y + b.y) / 2) * tn * w, -w);
 }
-function renderHand(H, now) {
+function renderHand(H, now, sc0) {
   const asp = (vid.videoWidth || 640) / (vid.videoHeight || 480), tn = Math.tan(CAM_VFOV / 2 * DEG) * 2, sx = isEnv ? 1 : -1;
-  const d = H.d, w = H.w, F = w / d, Hh = d * tn, sc = Math.min(1.6 + clampN((w - 2) * .3, 0, .9), Math.max(1, Math.sqrt(w / d)));
+  const d = H.d, w = H.w, F = w / d, Hh = d * tn, sc = sc0 || Math.min(1.6 + clampN((w - 2) * .3, 0, .9), Math.max(1, Math.sqrt(w / d)));
   const lead = leadOf(H, now);
   const c = lmAt(H, 9, lead), pcx = (c.x - .5) * Hh * asp * sx * F + H.vo.x, pcy = (.5 - c.y) * Hh * F + H.vo.y, pcz = -w;
   for (let i = 0; i < 21; i++) { const p = lmAt(H, i, lead); H.J[i].set(pcx + (p.x - c.x) * Hh * asp * sx * sc, pcy + (c.y - p.y) * Hh * sc, pcz - (p.z - c.z) * Hh * asp * sc); }
@@ -1161,25 +1163,121 @@ function updateGrabDirect(dt) {
     : tgt ? '🎯 ' + tgt.userData.name + (via === 'touch' ? ' · pellizcá 🤏 o cerrá el puño' : (TRAE ? ' · pellizcá y te lo trae' : ' · pellizcá 🤏 y movelo con la mano'))
     : vis ? 'Poné la mano sobre un objeto y pellizcá 🤏 o cerrá el puño' : 'Mostrá la mano derecha a la cámara';
 }
+// ─ Linterna: prende la luz de la cámara trasera (si el celular y el navegador lo permiten) ─
+let torchOn = false, torchTrack = null;
+$('btn-torch').addEventListener('click', async () => {
+  const tr = activeStream && activeStream.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+  if (!caps.torch) { toast(tr ? 'Esta cámara o navegador no deja prender la linterna' : 'Primero activá la cámara'); return; }
+  const want = !(torchOn && torchTrack === tr);
+  try { await tr.applyConstraints({ advanced: [...(caps.zoom ? [{ zoom: caps.zoom.min }] : []), { torch: want }] }); torchOn = want; torchTrack = tr; }
+  catch (e) { toast('No se pudo prender la linterna'); return; }
+  $('btn-torch').textContent = '🔦 LINTERNA ' + (torchOn ? '✓' : '✗');
+});
+
+// ═══════════════ PODER (telequinesis): apuntás, cerrás el puño y el objeto sigue tu mano. La distancia no depende de la profundidad de la mano ═══════════════
+const PW = 1.0;                                              // la mano se dibuja siempre a la misma distancia: estable
+let pwArm = true, pwR = 3, pwOpen = 0, pwDir0 = new THREE.Vector3(), pwObj0 = new THREE.Vector3(), pwD0 = .5, pwT0 = 0, pwLev = 0;
+const pwHand = new THREE.Vector3(), pwA = new THREE.Vector3(), pwB = new THREE.Vector3(), pwC = new THREE.Vector3(), pwM = new THREE.Matrix4(), pwS = new THREE.Vector3(), pwQ = new THREE.Quaternion();
+const beam = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false }), 28);
+beam.frustumCulled = false; beam.renderOrder = 900; beam.visible = false; scene.add(beam);
+const halo = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 26, 64, 64, 63);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.35, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false })); s.visible = false; s.renderOrder = 899; scene.add(s); return s; })();
+addEventListener('pointerdown', () => { try { _ac = _ac || new (window.AudioContext || window.webkitAudioContext)(); _ac.resume(); } catch (e) {} });
+function sfx(f0, f1, dur, buzz) {                            // sonido que sube o baja + vibración
+  try { navigator.vibrate && navigator.vibrate(buzz); } catch (e) {}
+  try { _ac = _ac || new (window.AudioContext || window.webkitAudioContext)(); const o = _ac.createOscillator(), a = _ac.createGain(), t = _ac.currentTime;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); a.gain.setValueAtTime(.09, t); a.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(a); a.connect(_ac.destination); o.start(); o.stop(t + dur + .02); } catch (e) {}
+}
+function pwGrab(o, now) {
+  held = o; heldVia = 'poder'; camera.worldToLocal(pwA.copy(o.position)); pwR = clampN(pwA.length(), .7, GRAB_RANGE + 2);
+  pwObj0.copy(pwA).normalize(); pwDir0.copy(pwHand).normalize(); pwOpen = 0; pwD0 = hv.R.dF || hv.R.d; pwT0 = now; pwLev = 0;
+  o.userData.v.set(0, 0, 0); hist.length = 0; stickT = null; sfx(330, 880, .14, 25);
+}
+function updateGrabPower(dt) {
+  const H = hv.R, now = performance.now(); camera.updateMatrixWorld();
+  ['L', 'R'].forEach(h => { const X = hv[h]; if (!X) return; ensureDirect(X);
+    X.cur.visible = X.pv.visible = false; const on = !!X.lm && X.g.visible;
+    X.bones.visible = X.joints.visible = X.gpm.visible = on; X.sh.visible = false; if (!on) return;
+    X.w = PW; X.vo.set(0, 0, 0); renderHand(X, now, clampN(PW / X.d, 1, 2.6)); X.gpm.visible = X === H; });   // la mano se ve grande y clara
+  const vis = !!H && H.g.visible && !!H.lm, P = camera.position;
+  if (vis && !wasVis) backT = now; wasVis = vis;
+  const fist = gest.R === 'PUÑO' || gest.R === 'PELLIZCO';
+  if (vis) { anchorAt(H, PW, now, pwHand); H.gpL.copy(pwHand); H.gpW.copy(pwHand); camera.localToWorld(H.gpW); H.gpm.position.copy(pwHand); }
+  let tgt = null, best = 1;
+  if (stickT && !grabbables.includes(stickT)) stickT = null;
+  if (vis && !held) {
+    pwB.copy(H.gpW).sub(P).normalize();                      // dirección en la que se ve tu mano
+    grabbables.forEach(o => { if (!o.visible || hdist(o) > GRAB_RANGE + .5) return;
+      pwC.copy(o.position).sub(P); const d = pwC.length(), ang = Math.acos(clampN(pwC.dot(pwB) / d, -1, 1)) - Math.atan(objRad(o) / d);
+      const sc = Math.max(ang, 0) / .24 + d * .004 - (o === stickT ? .25 : 0);   // imán: hasta unos 14°, y se queda con el que ya estaba elegido
+      if (sc < best) { best = sc; tgt = o; } });
+    if (tgt) { if (tgt !== stickT) sfx(700, 900, .05, 8); stickT = tgt; stickAt = now; } else if (now - stickAt > 300) stickT = null;
+  }
+  if (vis && !fist) pwArm = true;                              // después de lanzar hay que abrir la mano antes de volver a agarrar
+  if (!held) { const c = tgt || stickT; if (vis && fist && pwArm && c) pwGrab(c, now); }
+  else {
+    if (vis && !fist) pwOpen += dt; else pwOpen = 0;
+    if (now - H.seen > 1000 || (vis && now - backT > 350 && (gest.R === 'PALMA' ? pwOpen > .08 : pwOpen > .4))) { if (pwLev > 0 && vis) { const o = held, v = o.position.clone().sub(P).normalize().multiplyScalar(11); v.y += 1.5; assistThrow(o, v); o.userData.v.copy(v); held = null; hist.length = 0; sfx(200, 900, .2, 45); }   // abrir la mano con la palanca adelante = lanzar
+      else { releaseHeld(); sfx(600, 250, .12, 12); }
+      pwLev = 0; }
+  }
+  if (held && vis && fist) {                                   // PALANCA: el punto donde agarraste es el neutro; adelantar la mano aleja, retrasarla acerca
+    const sz = hv.R.dF || hv.R.d; if (now - pwT0 < 350) pwD0 += (sz - pwD0) * Math.min(1, dt * 10);
+    const x = Math.log(sz / pwD0), was = pwLev;
+    if (now - pwT0 >= 350 && now - backT > 350) pwLev = x > .17 ? 1 : x < -.17 ? -1 : (pwLev && x * pwLev > .1 ? pwLev : 0);   // umbral claro, con histéresis
+    if (pwLev !== was) sfx(pwLev > 0 ? 500 : pwLev < 0 ? 700 : 600, pwLev > 0 ? 700 : pwLev < 0 ? 500 : 600, .07, 15);
+    if (pwLev) pwR = clampN(pwR + pwLev * clampN(1.2 + (Math.abs(x) - .17) * 9, 1.2, 4) * dt, .9, GRAB_RANGE + 2);
+  }
+  if (held) { const g = gest.L === 'ÍNDICE' ? 1 : gest.L === 'V' ? -1 : 0; pwR = clampN(pwR + g * 2.2 * dt, .9, GRAB_RANGE + 2); }
+  grabbables.forEach(o => {
+    const u = o.userData;
+    if (o === held) {
+      if (vis) { pwA.copy(pwHand).normalize().sub(pwDir0).multiplyScalar(1.35).add(pwObj0).normalize().multiplyScalar(pwR); camera.localToWorld(pwA); pwA.y = Math.max(pwA.y, u.rest);
+        o.position.lerp(pwA, 1 - Math.exp(-dt * 18)); hist.push({ t: now, p: o.position.clone() }); if (hist.length > 40) hist.shift(); }
+    } else {
+      u.v.y -= 9.8 * dt; o.position.addScaledVector(u.v, dt);
+      if (o.position.y < u.rest) { o.position.y = u.rest; u.v.y = u.v.y < -1 ? u.v.y * -.35 : 0; const f = Math.max(0, 1 - 3 * dt); u.v.x *= f; u.v.z *= f; }
+    }
+    o.material.emissive.setHex(o === held ? 0x664400 : o === tgt ? 0x1f7755 : 0);
+  });
+  ring.position.x = playerPos.x; ring.position.z = playerPos.z;
+  // aro de luz sobre el elegido y rayo desde la mano
+  const m = held || (vis ? tgt : null);
+  halo.visible = !!m; if (m) { halo.position.copy(m.position); halo.scale.setScalar(objRad(m) * 3.6 * (1 + Math.sin(now / 110) * .05)); halo.material.color.setHex(held ? 0xffaa22 : 0x33ffaa); halo.material.opacity = held ? .6 : .9; }
+  beam.visible = !!m && vis;
+  if (beam.visible) {
+    beam.material.color.setHex(held ? (pwLev ? 0xffffff : 0xffbb33) : 0x33ffaa); beam.material.opacity = held ? .9 : .35;
+    for (let i = 0; i < 28; i++) { const t = (i / 28 + (now / (held ? 500 : 1400)) % (1 / 28)), a = 4 * t * (1 - t);
+      pwA.copy(H.gpW).lerp(m.position, t); pwA.y += a * .12 + Math.sin(t * 18 - now / 90) * a * (held ? .035 : .01);
+      pwS.setScalar((held ? .016 : .008) * (.6 + a)); pwM.compose(pwA, pwQ, pwS); beam.setMatrixAt(i, pwM); }
+    beam.instanceMatrix.needsUpdate = true;
+  }
+  if (H && vis) { H.gpm.material.color.setHex(held ? 0xffcc00 : tgt ? 0x00ff88 : fist ? 0xffffff : 0x88ccff); H.gpm.scale.setScalar(held || tgt ? 1.6 : 1); H.mat.color.setHex(held ? 0x66eeff : tgt ? 0x66ffaa : 0x00ff88); H.mat.depthTest = false; }
+  if (hudTick % 4 === 0) $('go').textContent = held ? (pwLev > 0 ? '▲ ALEJANDO · abrí la mano = LANZAR' : pwLev < 0 ? '▼ ACERCANDO' : '● NEUTRO · mano adelante = alejar · atrás = acercar') + ' · ' + held.userData.name
+    : tgt ? '🎯 ' + tgt.userData.name + ' · cerrá el puño ✊' : vis ? 'Apuntá con la mano a un objeto' : 'Mostrá la mano derecha a la cámara';
+}
 function updateGrab(dt) {
   const now = performance.now(); calTick(now); diagTick(now);
   if (desk.on || GRABMODE === 'rayo') {
     ['L', 'R'].forEach(h => { const X = hv[h]; if (X && X.bones) { X.bones.visible = X.joints.visible = X.gpm.visible = X.sh.visible = false; X.cur.visible = X.pv.visible = true; } });
-    return updateGrabRay(dt);
+    beam.visible = halo.visible = false; return updateGrabRay(dt);
   }
-  updateGrabDirect(dt);
+  if (GRABMODE === 'poder') return updateGrabPower(dt);
+  beam.visible = halo.visible = false; updateGrabDirect(dt);
 }
 
 // ─ Botones del menú ─
 const setT = (id, t) => { $(id).textContent = t; };
-const lblGM = () => setT('btn-gm', '🤏 AGARRE: ' + (GRABMODE === 'directo' ? 'DIRECTO' : 'RAYO'));
+const lblGM = () => setT('btn-gm', '✨ AGARRE: ' + GRABMODE.toUpperCase());
 const lblMC = () => setT('btn-mc', '🎯 SEGUIMIENTO: ' + (MODELC ? 'PRECISO' : 'RÁPIDO'));
 const lblFL = () => setT('btn-flt', '〰 FILTRO DE MANO ' + (FLT.on ? '✓' : '✗'));
 const lblDG = () => setT('btn-dg', '📈 DIAGNÓSTICO MANO ' + (dg.on ? '✓' : '✗'));
 const lblTR = () => setT('btn-tr', '🧲 TRAER OBJETOS ' + (TRAE ? '✓' : '✗'));
 lblGM(); lblMC(); lblFL(); lblDG(); lblTR();
 const svl = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-$('btn-gm').addEventListener('click', () => { GRABMODE = GRABMODE === 'directo' ? 'rayo' : 'directo'; svl('vr_gm', GRABMODE); lblGM(); if (held) releaseHeld(); });
+$('btn-gm').addEventListener('click', () => { GRABMODE = { poder: 'directo', directo: 'rayo', rayo: 'poder' }[GRABMODE]; svl('vr_gm2', GRABMODE); beam.visible = halo.visible = false; lblGM(); if (held) releaseHeld(); });
 $('btn-mc').addEventListener('click', () => { MODELC = MODELC ? 0 : 1; svl('vr_mc', MODELC); lblMC(); try { hands && hands.setOptions({ modelComplexity: MODELC }); } catch (e) {} });
 $('btn-flt').addEventListener('click', () => { FLT.on = !FLT.on; svl('vr_flt', FLT.on ? '1' : '0'); fltReset('L'); fltReset('R'); lblFL(); });
 $('btn-dg').addEventListener('click', () => { dg.on = !dg.on; lblDG(); });
@@ -1597,7 +1695,7 @@ function touchUI() {
 function deskInit() {
   desk.on = true; JUMP_ON = false; gMove = 0;
   ['pip', 'gi', 'gd', 'arrs', 'hb'].forEach(i => $(i).style.display = 'none');
-  ['btn-cam', 'btn-center', 'btn-inv', 'btn-turn', 'btn-mode', 'btn-swap', 'btn-jump', 'btn-st', 'btn-t-pip', 'btn-t-gd'].forEach(i => $(i).style.display = 'none');
+  ['btn-cam', 'btn-torch', 'btn-center', 'btn-inv', 'btn-turn', 'btn-mode', 'btn-swap', 'btn-jump', 'btn-st', 'btn-t-pip', 'btn-t-gd'].forEach(i => $(i).style.display = 'none');
   $('cross').style.display = '';
   $('lg').textContent = 'TECLADO · RATÓN · MANDO'; $('dg').className = 'd on';
   $('lc').textContent = 'SIN CÁMARA'; $('lh').textContent = 'SIN MANOS';
@@ -1613,7 +1711,7 @@ function deskExit() {
   if (hv.R && hv.R.fake) { camera.remove(hv.R.g); hv.R = null; }
   held = null; gest.R = '—';
   ['pip', 'gi', 'gd', 'arrs', 'hb'].forEach(i => $(i).style.display = '');
-  ['btn-cam', 'btn-center', 'btn-inv', 'btn-turn', 'btn-mode', 'btn-swap', 'btn-jump', 'btn-st', 'btn-t-pip', 'btn-t-gd'].forEach(i => $(i).style.display = '');
+  ['btn-cam', 'btn-torch', 'btn-center', 'btn-inv', 'btn-turn', 'btn-mode', 'btn-swap', 'btn-jump', 'btn-st', 'btn-t-pip', 'btn-t-gd'].forEach(i => $(i).style.display = '');
   $('btn-t-touch').style.display = 'none'; $('lh').textContent = 'MANOS'; $('lc').textContent = 'CÁMARA';
   applyUI();
 }
@@ -1689,7 +1787,7 @@ document.querySelectorAll('.sg').forEach(g => { const k = g.dataset.k; g.classLi
 let rstT = 0;
 $('btn-reset').addEventListener('click', () => {
   if (!rstT) { $('btn-reset').textContent = '¿SEGURO? TOCÁ OTRA VEZ'; rstT = setTimeout(() => { rstT = 0; $('btn-reset').textContent = '↺ RESTABLECER TODO'; }, 3500); return; }
-  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_hk', 'vr_mc', 'vr_flt', 'vr_tr', 'vr_fx'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
+  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_gm2', 'vr_hk', 'vr_mc', 'vr_flt', 'vr_tr', 'vr_fx'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
 });
 
 
