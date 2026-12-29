@@ -723,9 +723,12 @@ function makeAvatar(name) {
   root.add(head, nameSprite(name)); scene.add(root); root.userData.fxAv = m;
   return { root, head, hands, name, tp: new THREE.Vector3(), tq: new THREE.Quaternion() };
 }
+let lastN = 0, lastRoom = null;
 function updateCount() {
   const n = netRoom ? Object.keys(netRoom.getPeers()).length : 0;
-  $('dn').className = 'd on'; $('ln').textContent = 'ONLINE: ' + (n + 1) + ' · ' + worldText();
+  $('dn').className = 'd on'; $('ln').textContent = (n ? '👥 ' + (n + 1) + ' PERSONAS AQUÍ' : '👤 SOLO VOS AQUÍ') + ' · ' + worldText();
+  if (netRoom && netRoom === lastRoom && n !== lastN) toast(n > lastN ? '👋 Entró alguien · ya son ' + (n + 1) : 'Alguien se fue · quedan ' + (n + 1));
+  lastRoom = netRoom; lastN = n;
 }
 let joinRoomFn = null;
 const roomName = () => world === 'casa' ? 'casa-' + (myName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16) || 'anon') : world === 'juego' ? 'juego-1' : world === 'club' ? 'club-1' : 'plaza-1';
@@ -946,7 +949,7 @@ function updateGrabRay(dt) {
 // ═══════════════ MANOS PRECISAS (filtro, calibración, agarre directo, mano 3D, diagnóstico) ═══════════════
 const FLT = { on: true }; try { FLT.on = localStorage.getItem('vr_flt') !== '0'; } catch (e) {}
 let HK = .095, DEXT = .6; try { const k = parseFloat(localStorage.getItem('vr_hk')); if (k > .03 && k < .3) HK = k; } catch (e) {}
-let GRABMODE = 'poder'; try { const g = localStorage.getItem('vr_gm2'); if (g === 'directo' || g === 'rayo') GRABMODE = g; } catch (e) {}
+let GRABMODE = 'directo'; try { const g = localStorage.getItem('vr_gm3'); if (g === 'poder' || g === 'rayo') GRABMODE = g; } catch (e) {}
 let MODELC = 0; try { MODELC = localStorage.getItem('vr_mc') === '1' ? 1 : 0; } catch (e) {}
 const dg = { on: false, n: 0, t: performance.now(), hz: 0, lossE: 0, jit: 0, ema: null, raw: null, txt: 0 };
 
@@ -1277,7 +1280,7 @@ const lblDG = () => setT('btn-dg', '📈 DIAGNÓSTICO MANO ' + (dg.on ? '✓' : 
 const lblTR = () => setT('btn-tr', '🧲 TRAER OBJETOS ' + (TRAE ? '✓' : '✗'));
 lblGM(); lblMC(); lblFL(); lblDG(); lblTR();
 const svl = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-$('btn-gm').addEventListener('click', () => { GRABMODE = { poder: 'directo', directo: 'rayo', rayo: 'poder' }[GRABMODE]; svl('vr_gm2', GRABMODE); beam.visible = halo.visible = false; lblGM(); if (held) releaseHeld(); });
+$('btn-gm').addEventListener('click', () => { GRABMODE = { poder: 'directo', directo: 'rayo', rayo: 'poder' }[GRABMODE]; svl('vr_gm3', GRABMODE); beam.visible = halo.visible = false; lblGM(); if (held) releaseHeld(); });
 $('btn-mc').addEventListener('click', () => { MODELC = MODELC ? 0 : 1; svl('vr_mc', MODELC); lblMC(); try { hands && hands.setOptions({ modelComplexity: MODELC }); } catch (e) {} });
 $('btn-flt').addEventListener('click', () => { FLT.on = !FLT.on; svl('vr_flt', FLT.on ? '1' : '0'); fltReset('L'); fltReset('R'); lblFL(); });
 $('btn-dg').addEventListener('click', () => { dg.on = !dg.on; lblDG(); });
@@ -1464,19 +1467,29 @@ dj.position.set(CL.x, 1, CL.z - 11.9); scene.add(dj);
 
 // ─ Tu show de YouTube, pegado a la pantalla 3D (el vídeo se deforma en perspectiva igual que la pantalla) ─
 let tvF = null, tvOn = false, tvSnd = false, tvVolT = 0; const tvC = [[-11, 15.78125], [11, 15.78125], [11, 3.40625], [-11, 3.40625]], tmpV = new THREE.Vector3();
+// Club sincronizado: el punto del show sale del reloj, así todos ven el mismo momento. 11313 = duración total del vídeo en segundos.
+const CLUB_LEN = 11313 - CLUB_START;
+const clubPos = () => CLUB_START + Math.floor(Date.now() / 1000) % CLUB_LEN;
+let tvSync = 0, tvAsk = 0;
+function clubSync() { tvSync = performance.now(); ytCmd('seekTo', [clubPos(), true]); }
+addEventListener('message', e => {
+  if (!tvF || e.source !== tvF.contentWindow) return;
+  let t; try { t = JSON.parse(e.data).info.currentTime; } catch (x) { return; }
+  if (tvOn && typeof t === 'number' && Math.abs(t - clubPos()) > 5 && performance.now() - tvSync > 20000) clubSync();
+});
 function ytCmd(f, args) { try { tvF.contentWindow.postMessage(JSON.stringify({ event: 'command', func: f, args: args || [] }), '*'); } catch (e) {} }
 function clubTV(on) {
   tvOn = on;
   if (on && !tvF) {
     tvF = document.createElement('iframe'); tvF.allow = 'autoplay; encrypted-media; picture-in-picture';
-    tvF.src = 'https://www.youtube.com/embed/' + CLUB_VID + '?start=' + CLUB_START + '&autoplay=1&mute=1&controls=0&loop=1&playlist=' + CLUB_VID + '&modestbranding=1&playsinline=1&enablejsapi=1&rel=0&disablekb=1&iv_load_policy=3&fs=0';
+    tvF.src = 'https://www.youtube.com/embed/' + CLUB_VID + '?start=' + clubPos() + '&autoplay=1&mute=1&controls=0&loop=1&playlist=' + CLUB_VID + '&modestbranding=1&playsinline=1&enablejsapi=1&rel=0&disablekb=1&iv_load_policy=3&fs=0';
     tvF.style.cssText = 'position:fixed;left:0;top:0;width:960px;height:540px;border:0;transform-origin:0 0;z-index:2;pointer-events:none;display:none;background:#000';
     document.body.appendChild(tvF);
   }
   $('btn-snd').style.display = on ? '' : 'none';
-  if (tvF) { ytCmd(on ? 'playVideo' : 'pauseVideo'); if (!on) tvF.style.display = 'none'; }
+  if (tvF) { if (on) clubSync(); ytCmd(on ? 'playVideo' : 'pauseVideo'); if (!on) tvF.style.display = 'none'; }
 }
-$('btn-snd').addEventListener('click', () => { tvSnd = !tvSnd; ytCmd(tvSnd ? 'unMute' : 'mute'); $('btn-snd').textContent = tvSnd ? '🔇 SILENCIAR' : '🔊 ACTIVAR SONIDO'; tvVolT = 0; });
+$('btn-snd').addEventListener('click', () => { tvSnd = !tvSnd; ytCmd(tvSnd ? 'unMute' : 'mute'); clubSync(); $('btn-snd').textContent = tvSnd ? '🔇 SILENCIAR' : '🔊 ACTIVAR SONIDO'; tvVolT = 0; });
 function homog(src, dst) {
   const A = [], b = [];
   for (let i = 0; i < 4; i++) { const [x, y] = src[i], [u, v] = dst[i]; A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u); A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v); }
@@ -1490,6 +1503,7 @@ function homog(src, dst) {
 }
 function tvTick() {
   if (!tvF) return;
+  if (tvOn && performance.now() - tvAsk > 3000) { tvAsk = performance.now(); try { tvF.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (e) {} }
   if (!(tvOn && world === 'club') || stereo) { tvF.style.display = 'none'; return; }
   camera.updateMatrixWorld(); let ok = true;
   const dst = tvC.map(c => { tmpV.set(CL.x + c[0], c[1], CL.z - 13.95); if (camera.worldToLocal(tmpV.clone()).z > -.15) ok = false; tmpV.project(camera); return [(tmpV.x + 1) / 2 * innerWidth, (1 - tmpV.y) / 2 * innerHeight]; });
@@ -1787,7 +1801,7 @@ document.querySelectorAll('.sg').forEach(g => { const k = g.dataset.k; g.classLi
 let rstT = 0;
 $('btn-reset').addEventListener('click', () => {
   if (!rstT) { $('btn-reset').textContent = '¿SEGURO? TOCÁ OTRA VEZ'; rstT = setTimeout(() => { rstT = 0; $('btn-reset').textContent = '↺ RESTABLECER TODO'; }, 3500); return; }
-  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_gm2', 'vr_hk', 'vr_mc', 'vr_flt', 'vr_tr', 'vr_fx'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
+  ['vr_ui', 'vr_mode', 'vr_diff', 'vr_cam', 'vr_cam_auto', 'vr_sec', 'vr_gm', 'vr_gm2', 'vr_gm3', 'vr_hk', 'vr_mc', 'vr_flt', 'vr_tr', 'vr_fx'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} }); location.reload();
 });
 
 
